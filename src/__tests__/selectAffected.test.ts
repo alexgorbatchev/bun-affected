@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { loadConfig } from "../loadConfig";
+import { NoMergeBaseError } from "../NoMergeBaseError";
 import { selectAffected } from "../selectAffected";
 import type { IAffectedResult } from "../types";
 import { fixture_linkedProject } from "./fixtures";
@@ -150,7 +151,8 @@ describe("selecting by imports", () => {
       new Error("git found no merge base of origin/main and HEAD: git merge-base origin/main HEAD exited with 1"),
     );
     const error = await run.catch((caught: Error) => caught);
-    expect(error).toHaveProperty("cause.message", "git merge-base origin/main HEAD exited with 1");
+    expect(error).toBeInstanceOf(NoMergeBaseError);
+    expect(error).toHaveProperty("reason", "git merge-base origin/main HEAD exited with 1");
   });
 
   test("a base that does not exist is an error that names it", async () => {

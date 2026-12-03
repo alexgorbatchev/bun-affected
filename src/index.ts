@@ -3,6 +3,7 @@ export type { IBuildMapOptions, IBuiltMap } from "./buildMap";
 export { buildStoredMap } from "./buildStoredMap";
 export type { IBuildStoredMapOptions, IStoredMap } from "./buildStoredMap";
 export { changedPaths } from "./changedPaths";
+export { NoMergeBaseError } from "./NoMergeBaseError";
 export { describeAffected, formatFiles, toJson } from "./formatAffected";
 export { bunTestArgs, runAffected } from "./runAffected";
 export type { IAffectedRun, IRunAffectedOptions } from "./runAffected";
