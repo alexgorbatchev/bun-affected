@@ -2,8 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { findNearestMap } from "./coverageMapStore";
 import { gitSync, outputLines } from "./git";
-import { listsFolders, runsUnseen } from "./unseenCode";
-import type { ICoverageMap, IFileComparison, ITestInputs } from "./types";
+import { runsUnseen } from "./unseenCode";
+import type { ICoverageMap, IFileComparison, IModuleFacts, ITestInputs } from "./types";
 
 export interface ILineReaderOptions {
   root: string;
@@ -11,7 +11,9 @@ export interface ILineReaderOptions {
   mapDir: string;
   /** Commits before HEAD looked through for a map. */
   ancestors: number;
-  inputs: (test: string) => ITestInputs;
+  inputs: (test: string) => Promise<ITestInputs>;
+  /** What the script at a path says it does ({@link IModuleGraph.module}). */
+  module: (path: string) => Promise<IModuleFacts | undefined>;
   /** The changed paths when there is no map: what differs from the merge base, as {@link changedPaths} finds them. */
   fallback: () => Promise<string[]> | string[];
 }
@@ -22,8 +24,8 @@ export interface ILineReader {
   /** The paths that differ from the map's commit, committed or not, untracked files included. */
   changed: () => Promise<string[]>;
   compare: (path: string) => IFileComparison;
-  unseen: (test: string) => string | undefined;
-  lists: (test: string) => boolean;
+  unseen: (test: string) => Promise<string | undefined>;
+  lists: (test: string) => Promise<boolean>;
   resolve: (from: string, specifier: string) => string | undefined;
 }
 
@@ -38,15 +40,9 @@ export function createLineReader(options: ILineReaderOptions): ILineReader {
   const map = findNearestMap(options.mapDir, commits);
   const read = (path: string): string | undefined =>
     existsSync(join(root, path)) ? readFileSync(join(root, path), "utf8") : undefined;
-  const unseenModules = new Map<string, boolean>();
-  const isUnseenModule = (path: string): boolean => {
-    const known = unseenModules.get(path);
-    if (known !== undefined) {
-      return known;
-    }
-    const created = runsUnseen(path, read(path) ?? "");
-    unseenModules.set(path, created);
-    return created;
+  const isUnseenModule = async (path: string): Promise<boolean> => {
+    const facts = await options.module(path);
+    return facts !== undefined && runsUnseen(path, facts);
   };
   return {
     map,
@@ -63,8 +59,12 @@ export function createLineReader(options: ILineReaderOptions): ILineReader {
       now: read(path),
       diff: (map && gitSync(root, ["diff", "-U0", "--no-renames", map.revision, "--", path])) ?? "",
     }),
-    unseen: (test) => options.inputs(test).modules.find(isUnseenModule),
-    lists: (test) => listsFolders(read(test) ?? ""),
+    unseen: async (test) => {
+      const { modules } = await options.inputs(test);
+      const unseen = await Promise.all(modules.map(isUnseenModule));
+      return modules.find((_, at) => unseen[at]);
+    },
+    lists: async (test) => (await options.module(test))?.listsFolders ?? false,
     resolve: (from, specifier) => {
       try {
         const found = Bun.resolveSync(specifier.replace(/\?.*$/s, ""), dirname(join(root, from)));

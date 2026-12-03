@@ -7,10 +7,8 @@ import {
   isClassStaticBlockDeclaration,
   isDecorator,
   isEnumDeclaration,
-  isEnumMember,
   isExportAssignment,
   isExportDeclaration,
-  isExportSpecifier,
   isExternalModuleReference,
   isFunctionDeclaration,
   isFunctionExpression,
@@ -18,9 +16,6 @@ import {
   isIdentifier,
   isImportDeclaration,
   isImportEqualsDeclaration,
-  isImportSpecifier,
-  isInterfaceDeclaration,
-  isJsxAttribute,
   isMethodDeclaration,
   isModuleDeclaration,
   isNamedExports,
@@ -29,13 +24,9 @@ import {
   isNumericLiteral,
   isParenthesizedExpression,
   isPrefixUnaryExpression,
-  isPropertyAccessExpression,
-  isPropertyAssignment,
   isPropertyDeclaration,
-  isQualifiedName,
   isSetAccessorDeclaration,
   isStringLiteral,
-  isTypeAliasDeclaration,
   isVariableStatement,
   type BindingName,
   type ClassDeclaration,
@@ -46,6 +37,7 @@ import {
   type Statement,
   type VariableStatement,
 } from "typescript/ast";
+import { hasFlag, isJsDoc, isReference, isTypeDeclaration } from "./syntaxUtils";
 import type { IImportStatement, ILineFacts, IReadSource, LineOfOffset } from "./types";
 
 const CLOSING_TOKENS: ReadonlySet<SyntaxKind> = new Set([
@@ -77,55 +69,6 @@ function createLineOf(starts: readonly number[]): LineOfOffset {
     }
     return low + 1;
   };
-}
-
-function hasFlag(node: Node, flag: ModifierFlags): boolean {
-  return "modifierFlags" in node && typeof node.modifierFlags === "number" && (node.modifierFlags & flag) !== 0;
-}
-
-function isJsDoc(node: Node): boolean {
-  return node.kind >= SyntaxKind.FirstJSDocNode && node.kind <= SyntaxKind.LastJSDocNode;
-}
-
-/** A declaration that exists only for the type checker: nothing of it runs. */
-function isTypeDeclaration(node: Node): boolean {
-  if (isInterfaceDeclaration(node) || isTypeAliasDeclaration(node) || hasFlag(node, ModifierFlags.Ambient)) {
-    return true;
-  }
-  if (isImportDeclaration(node)) {
-    return node.importClause?.phaseModifier === SyntaxKind.TypeKeyword;
-  }
-  return (isImportEqualsDeclaration(node) || isExportDeclaration(node)) && node.isTypeOnly;
-}
-
-/** Whether an identifier names something in scope, rather than a property, a member or an attribute. */
-function isReference(node: Node): boolean {
-  const parent = node.parent;
-  if (isQualifiedName(parent)) {
-    return parent.right !== node;
-  }
-  if (
-    isPropertyAccessExpression(parent) ||
-    isPropertyAssignment(parent) ||
-    isEnumMember(parent) ||
-    isJsxAttribute(parent)
-  ) {
-    return parent.name !== node;
-  }
-  if (isImportSpecifier(parent) || isExportSpecifier(parent) || isBindingElement(parent)) {
-    return parent.propertyName !== node;
-  }
-  switch (parent.kind) {
-    case SyntaxKind.PropertyDeclaration:
-    case SyntaxKind.PropertySignature:
-    case SyntaxKind.MethodDeclaration:
-    case SyntaxKind.MethodSignature:
-    case SyntaxKind.GetAccessor:
-    case SyntaxKind.SetAccessor:
-      return "name" in parent && parent.name !== node;
-    default:
-      return true;
-  }
 }
 
 function moduleExportName(name: ModuleExportName): string {

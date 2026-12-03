@@ -17,12 +17,6 @@ export type LinePredicate = (line: number) => boolean;
 /** The line, counted from 1, that an offset into a text lies on. */
 export type LineOfOffset = (offset: number) => number;
 
-/** A pattern for source text and what a match of it is called. */
-export interface IReachPattern {
-  pattern: RegExp;
-  what: string;
-}
-
 /** Lines `first` to `last` of a file. */
 export interface IBlock {
   first: number;
@@ -109,9 +103,37 @@ export interface ITestInputs {
 }
 
 export interface IModuleGraph {
-  inputs: (test: string) => ITestInputs;
+  inputs: (test: string) => Promise<ITestInputs>;
   /** The files of the project that `path` loads or names itself, relative to the root. */
-  loads: (path: string) => string[];
+  loads: (path: string) => Promise<string[]>;
+  /** What the script at `path` (relative to the root) says it does; nothing for a file that is not a script or not there. */
+  module: (path: string) => Promise<IModuleFacts | undefined>;
+}
+
+/** What one module's source says it loads, reads and can reach. */
+export interface IModuleFacts {
+  /** The modules it loads by a fixed name, in order of appearance. */
+  imports: string[];
+  /** Files read by a fixed path next to the module, relative to the module. */
+  files: string[];
+  /** The strings in the code that read as paths to files. */
+  paths: string[];
+  /** Environment variables it reads by name. */
+  env: string[];
+  /** What the module can reach outside the module graph. */
+  reaches: string[];
+  /** It starts processes (`Bun.spawn`, `child_process`, `worker_threads`, `node:vm`, `node:cluster`). */
+  startsProcess: boolean;
+  /** It constructs a `Worker`. */
+  startsWorker: boolean;
+  /** It lists folders (`readdir`, a glob) and reads where it is itself (`import.meta.dir`, the working directory). */
+  listsFolders: boolean;
+}
+
+/** A source parsed once and read both ways: for judging its lines and for the module graph. */
+export interface IParsedSource {
+  source: IReadSource;
+  module: IModuleFacts;
 }
 
 export interface IEverythingPath {

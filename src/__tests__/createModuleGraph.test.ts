@@ -1,8 +1,12 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { createModuleGraph } from "../createModuleGraph";
+import { createSourceReader } from "../createSourceReader";
 import { createFixtureRepo, removeFixtureRepos } from "./helpers";
 
+const sources = createSourceReader();
+
 afterEach(removeFixtureRepos);
+afterAll(sources.close);
 
 const GRAPH_TEST = `import { test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -16,7 +20,7 @@ const fixed = Bun.file(new URL("../src/fixed.txt", import.meta.url));
 const level = process.env.LEVEL;
 const view = "../src/view.ts";
 
-test("uses everything", () => {
+test("uses everything", async () => {
   readFileSync(view);
   console.log(pkg, scoped, data, shared, missing, fixed, level);
 });
@@ -38,11 +42,11 @@ const PROJECT = {
     'import { test } from "bun:test";\nimport { shared } from "../src/shared";\n\ntest("closed", () => {\n  console.log(shared);\n});\n',
 };
 
-describe("reading what a test depends on", () => {
-  test("lists the modules it loads, the files it names, the packages and the variables, and why it is open", () => {
+describe("reading what a test depends on", async () => {
+  test("lists the modules it loads, the files it names, the packages and the variables, and why it is open", async () => {
     const repo = createFixtureRepo(PROJECT);
 
-    const inputs = createModuleGraph(repo.root).inputs("tests/graph.test.ts");
+    const inputs = await createModuleGraph(repo.root, sources).inputs("tests/graph.test.ts");
 
     expect(inputs).toEqual({
       modules: ["src/data.json", "src/fixed.txt", "src/shared.ts", "tests/graph.test.ts"],
@@ -56,10 +60,10 @@ describe("reading what a test depends on", () => {
     });
   });
 
-  test("a test that reaches nothing outside its modules is closed", () => {
+  test("a test that reaches nothing outside its modules is closed", async () => {
     const repo = createFixtureRepo(PROJECT);
 
-    const inputs = createModuleGraph(repo.root).inputs("tests/closed.test.ts");
+    const inputs = await createModuleGraph(repo.root, sources).inputs("tests/closed.test.ts");
 
     expect(inputs).toEqual({
       modules: ["src/shared.ts", "tests/closed.test.ts"],
@@ -70,10 +74,10 @@ describe("reading what a test depends on", () => {
     });
   });
 
-  test("lists the files a module loads or names itself", () => {
+  test("lists the files a module loads or names itself", async () => {
     const repo = createFixtureRepo(PROJECT);
 
-    expect(createModuleGraph(repo.root).loads("tests/graph.test.ts")).toEqual([
+    expect(await createModuleGraph(repo.root, sources).loads("tests/graph.test.ts")).toEqual([
       "src/fixed.txt",
       "src/data.json",
       "src/shared.ts",
@@ -81,14 +85,14 @@ describe("reading what a test depends on", () => {
     ]);
   });
 
-  test("a string names a file under a source root, and not one the root does not hold", () => {
+  test("a string names a file under a source root, and not one the root does not hold", async () => {
     const repo = createFixtureRepo({
       ...PROJECT,
       "tests/rooted.test.ts":
         'import { readFileSync } from "node:fs";\n\nreadFileSync("view.ts");\nreadFileSync("nowhere.ts");\n',
     });
 
-    const inputs = createModuleGraph(repo.root, ["src"]).inputs("tests/rooted.test.ts");
+    const inputs = await createModuleGraph(repo.root, sources, ["src"]).inputs("tests/rooted.test.ts");
 
     expect(inputs.named).toEqual(["src/deep.ts", "src/view.ts"]);
   });

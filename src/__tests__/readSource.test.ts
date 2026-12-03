@@ -9,8 +9,8 @@ const sources = createSourceReader();
 
 afterAll(sources.close);
 
-function read(text: string, path = "module.ts"): Promise<IReadSource> {
-  return sources.read(path, text);
+async function read(text: string, path = "module.ts"): Promise<IReadSource> {
+  return (await sources.parse(path, text)).source;
 }
 
 function linesWith(source: IReadSource, fact: keyof ILineFacts): number[] {

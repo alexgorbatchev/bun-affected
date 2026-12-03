@@ -1,3 +1,4 @@
+import { EMPTY_TEST_INPUTS } from "./constants";
 import { diffImports } from "./diffImports";
 import { findEverything } from "./findEverything";
 import { gitBlob } from "./gitBlob";
@@ -10,7 +11,7 @@ import { readCoverageMap } from "./readCoverageMap";
 import { selectByImports } from "./selectByImports";
 import type {
   ICoverageMap,
-  IReadSource,
+  IParsedSource,
   IBlindTest,
   IBlock,
   IEverythingRule,
@@ -31,18 +32,18 @@ export interface ISelectByLinesOptions {
   tests: readonly string[];
   map?: ICoverageMap;
   everything: readonly IEverythingRule[];
-  inputs: (test: string) => ITestInputs;
+  inputs: (test: string) => Promise<ITestInputs>;
   exists: (path: string) => boolean;
   /** A changed path at the map's commit, now, and the differences between the two (`git diff -U0`). */
   compare: (path: string) => IFileComparison;
   /** The module through which a test can run code coverage does not see ({@link runsUnseen}), if any. */
-  unseen: (test: string) => string | undefined;
+  unseen: (test: string) => Promise<string | undefined>;
   /** The file of the project that `specifier` names in an import of `from`, relative to the root; nothing for a package or a file that is not there. */
   resolve: (from: string, specifier: string) => string | undefined;
   /** Whether the test file lists a folder ({@link listsFolders}): it then runs for any change under its top folder. */
-  lists: (test: string) => boolean;
-  /** Parses the text of the file at `path` and reads it for judging ({@link createSourceReader}). */
-  read: (path: string, text: string) => Promise<IReadSource>;
+  lists: (test: string) => Promise<boolean>;
+  /** Parses the text of a file at `path` ({@link createSourceReader}), sharing the parse with the module graph. */
+  parse: (path: string, text: string) => Promise<IParsedSource>;
   /** What the path summary says about a path chosen by imports because there is no map. */
   noMapReason?: string;
 }
@@ -70,15 +71,11 @@ export async function selectByLines(options: ISelectByLinesOptions): Promise<IHo
   const files = (): ISelectedFile[] =>
     tests.filter((test) => chosen.has(test)).map((file) => ({ file, because: chosen.get(file) ?? [] }));
   const graphs = new Map<string, ITestInputs>();
-  const graphOf = (test: string): ITestInputs => {
-    const known = graphs.get(test);
-    if (known) {
-      return known;
-    }
-    const created = options.inputs(test);
-    graphs.set(test, created);
-    return created;
+  const loadGraphs = async (): Promise<void> => {
+    const all = await Promise.all(tests.map(options.inputs));
+    tests.forEach((test, at) => graphs.set(test, all[at] ?? EMPTY_TEST_INPUTS));
   };
+  const graphOf = (test: string): ITestInputs => graphs.get(test) ?? EMPTY_TEST_INPUTS;
   /** Tests the import graph says `path` can affect. */
   const reached = (path: string, among: readonly string[]): string[] =>
     among.filter((test) => {
@@ -92,16 +89,17 @@ export async function selectByLines(options: ISelectByLinesOptions): Promise<IHo
 
   const paths: IPathJudgement[] = [];
   if (!map) {
-    const byImports = selectByImports({
+    const byImports = await selectByImports({
       changed,
       tests,
-      inputs: graphOf,
+      inputs: options.inputs,
       exists: options.exists,
       everything: options.everything,
     });
     if (byImports.everything.length) {
       return { everything: byImports.everything, files: byImports.files, paths, blind: [] };
     }
+    await loadGraphs();
     for (const path of changed) {
       const why = options.noMapReason ?? NO_MAP_REASON;
       paths.push({ path, by: "graph", why, tests: select(reached(path, tests), path) });
@@ -115,16 +113,42 @@ export async function selectByLines(options: ISelectByLinesOptions): Promise<IHo
   }
 
   const reader = readCoverageMap(map);
+  const comparisons = new Map<string, IFileComparison>();
+  const compare = (path: string): IFileComparison => {
+    const known = comparisons.get(path) ?? options.compare(path);
+    comparisons.set(path, known);
+    return known;
+  };
+  /** Whether the lines of `path` can be judged: the map ran a copy of it that is still there, and it is no test. */
+  const isJudgeable = (path: string): boolean => {
+    if (isTestFile(path) || !reader.has(path) || !options.exists(path)) {
+      return false;
+    }
+    const { old, now } = compare(path);
+    return old !== undefined && now !== undefined && gitBlob(old) === reader.blob(path);
+  };
+  // The files to judge are parsed before the module graph reads the project, so the graph finds them parsed.
+  await Promise.all(
+    changed.filter(isJudgeable).flatMap((path) => {
+      const { old = "", now = "" } = compare(path);
+      return [options.parse(path, old), options.parse(path, now)];
+    }),
+  );
+  await loadGraphs();
+  const [unseen, lists] = await Promise.all([
+    Promise.all(tests.map(async (test) => (reader.isJudged(test) ? options.unseen(test) : undefined))),
+    Promise.all(tests.map(options.lists)),
+  ]);
   // Tests the map cannot speak for: the import graph chooses them for every path.
-  const blindTests: IBlindTest[] = tests.flatMap((test) => {
+  const blindTests: IBlindTest[] = tests.flatMap((test, at) => {
     if (!reader.isJudged(test)) {
       return [{ test, why: UNJUDGED_REASON }];
     }
-    const unseenBy = options.unseen(test);
+    const unseenBy = unseen[at];
     return unseenBy === undefined ? [] : [{ test, why: `it can run code in another process (${unseenBy})` }];
   });
   const blind = blindTests.map(({ test }) => test);
-  const listing = tests.filter(options.lists);
+  const listing = tests.filter((_, at) => lists[at]);
   for (const path of changed) {
     select(
       listing.filter((test) => path.startsWith(test.slice(0, test.indexOf("/") + 1))),
@@ -137,7 +161,7 @@ export async function selectByLines(options: ISelectByLinesOptions): Promise<IHo
     if (!reader.has(path)) {
       const why = !isScript(path)
         ? "not a script"
-        : options.compare(path).old === undefined
+        : compare(path).old === undefined
           ? "new since the map"
           : "no test loaded it when the map was built";
       paths.push({ path, by: "graph", why, tests: select(reached(path, tests), path) });
@@ -156,8 +180,8 @@ export async function selectByLines(options: ISelectByLinesOptions): Promise<IHo
       });
       continue;
     }
-    const { old, now, diff } = options.compare(path);
-    if (old === undefined || now === undefined || gitBlob(old) !== reader.blob(path)) {
+    const { old = "", now = "", diff } = compare(path);
+    if (!isJudgeable(path)) {
       graph("the map was built from another copy of this file");
       continue;
     }
@@ -166,7 +190,9 @@ export async function selectByLines(options: ISelectByLinesOptions): Promise<IHo
       graph("it differs, but in no line");
       continue;
     }
-    const [was, is] = await Promise.all([options.read(path, old), options.read(path, now)]);
+    const [parsedOld, parsedNow] = await Promise.all([options.parse(path, old), options.parse(path, now)]);
+    const was = parsedOld.source;
+    const is = parsedNow.source;
     const blocks: IBlock[] = [];
     const lost = lostExports(was, is);
     const whole: string[] = lost.length ? [`it no longer exports ${lost.join(", ")}`] : [];

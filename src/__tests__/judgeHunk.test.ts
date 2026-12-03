@@ -13,8 +13,8 @@ async function judge(
   hunk: IHunk,
   isExecutable: LinesPredicate = () => true,
 ): Promise<Judgement> {
-  const [old, now] = await Promise.all([sources.read("module.ts", oldText), sources.read("module.ts", newText)]);
-  return judgeHunk(old, now, hunk, isExecutable);
+  const [old, now] = await Promise.all([sources.parse("module.ts", oldText), sources.parse("module.ts", newText)]);
+  return judgeHunk(old.source, now.source, hunk, isExecutable);
 }
 
 const FUNCTION_ONE = "export function one(): number {\n  return 1;\n}\n";

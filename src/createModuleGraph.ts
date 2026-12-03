@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, sep } from "node:path";
+import type { ISourceReader } from "./createSourceReader";
 import { isRecord } from "./isRecord";
-import { scanModule, type ModuleLoader } from "./scanModule";
-import type { IModuleGraph, ITestInputs } from "./types";
+import type { IModuleFacts, IModuleGraph, ITestInputs, PathPredicate } from "./types";
 
 const SCRIPT_EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
 
@@ -14,16 +14,8 @@ interface IScannedModule {
   reaches: string[];
 }
 
-function loaderOf(path: string): ModuleLoader {
-  const extension = extname(path);
-  if (extension === ".tsx") {
-    return "tsx";
-  }
-  if (extension === ".jsx") {
-    return "jsx";
-  }
-  return [".js", ".mjs", ".cjs"].includes(extension) ? "js" : "ts";
-}
+/** The modules to scan next after one that was scanned. */
+type NextModules = (scanned: IScannedModule) => string[];
 
 /** The package folder a file under node_modules belongs to. */
 function packageFolder(path: string): string {
@@ -45,7 +37,8 @@ function isFile(path: string): boolean {
 }
 
 /**
- * Reads module graphs of the project at `root`, scanning each module once however many tests load it.
+ * Reads module graphs of the project at `root`, scanning each module once however many tests load it. Modules are
+ * parsed by `reader`, which hands the same parse to the judging of changed lines.
  *
  * The graph is exact only for a test whose modules cannot reach anything but each other. A module that can read a
  * file, start a process, load a module by a computed name or read an environment variable by a computed name makes
@@ -53,7 +46,11 @@ function isFile(path: string): boolean {
  * name it holds in a string, so only there do the strings that read as paths count. Such a string names a file next to
  * the module when it starts with a dot, and otherwise a file under one of `sourceRoots`.
  */
-export function createModuleGraph(root: string, sourceRoots: readonly string[] = ["."]): IModuleGraph {
+export function createModuleGraph(
+  root: string,
+  reader: ISourceReader,
+  sourceRoots: readonly string[] = ["."],
+): IModuleGraph {
   const isInside = (path: string): boolean =>
     !relative(root, path).startsWith("..") && !path.split(sep).includes("node_modules");
 
@@ -69,7 +66,8 @@ export function createModuleGraph(root: string, sourceRoots: readonly string[] =
     return sourceRoots.map((sourceRoot) => join(root, sourceRoot, path)).find((full) => isInside(full) && isFile(full));
   };
 
-  const scannedModules = new Map<string, IScannedModule>();
+  const scannedModules = new Map<string, Promise<IScannedModule>>();
+  const testInputs = new Map<string, Promise<ITestInputs>>();
   const versions = new Map<string, string>();
 
   const packageOf = (path: string): string => {
@@ -83,20 +81,23 @@ export function createModuleGraph(root: string, sourceRoots: readonly string[] =
     return identity;
   };
 
-  const scan = (path: string): IScannedModule => {
-    const seen = scannedModules.get(path);
-    if (seen) {
-      return seen;
-    }
-    const result: IScannedModule = { modules: [], named: [], packages: [], env: [], reaches: [] };
-    scannedModules.set(path, result);
+  /** What the script at `path` (absolute) says it does; nothing for a file that is not a script or not there. */
+  const facts = async (path: string): Promise<IModuleFacts | undefined> => {
     // A module that is not a script (JSON, text, styles) is an input by its content and loads nothing.
-    if (!SCRIPT_EXTENSIONS.has(extname(path))) {
+    if (!SCRIPT_EXTENSIONS.has(extname(path)) || !isFile(path)) {
+      return undefined;
+    }
+    return reader.module(path, readFileSync(path, "utf8"));
+  };
+
+  const scanNew = async (path: string): Promise<IScannedModule> => {
+    const result: IScannedModule = { modules: [], named: [], packages: [], env: [], reaches: [] };
+    const found = await facts(path);
+    if (!found) {
       return result;
     }
-    const found = scanModule(readFileSync(path, "utf8"), loaderOf(path));
     result.env = found.env;
-    result.reaches = found.reaches;
+    result.reaches = [...found.reaches];
     for (const file of found.files) {
       const read = join(dirname(path), file);
       if (!existsSync(read) || relative(root, read).startsWith("..")) {
@@ -136,34 +137,63 @@ export function createModuleGraph(root: string, sourceRoots: readonly string[] =
     return result;
   };
 
-  const inputs = (test: string): ITestInputs => {
-    const modules = new Set<string>();
+  const scan = (path: string): Promise<IScannedModule> => {
+    const seen = scannedModules.get(path);
+    if (seen) {
+      return seen;
+    }
+    const created = scanNew(path);
+    scannedModules.set(path, created);
+    return created;
+  };
+
+  /** Scans `start` and everything `next` gives for each module, a level at a time, every module of a level at once. */
+  const reach = async (
+    start: readonly string[],
+    isKnown: PathPredicate,
+    next: NextModules,
+  ): Promise<Map<string, IScannedModule>> => {
+    const found = new Map<string, IScannedModule>();
+    let level = [...new Set(start)];
+    while (level.length > 0) {
+      const fresh = level.filter((path) => !found.has(path) && !isKnown(path));
+      const scanned = await Promise.all(fresh.map(scan));
+      fresh.forEach((path, at) => {
+        const one = scanned[at];
+        if (one) {
+          found.set(path, one);
+        }
+      });
+      level = [...new Set(scanned.flatMap(next))];
+    }
+    return found;
+  };
+
+  const inputsNew = async (test: string): Promise<ITestInputs> => {
+    const loaded = await reach(
+      [join(root, test)],
+      () => false,
+      (scanned) => scanned.modules,
+    );
+    const modules = new Set(loaded.keys());
     const packages = new Set<string>();
     const env = new Set<string>();
     const open: string[] = [];
-    const queue = [join(root, test)];
-    for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
-      if (modules.has(next)) {
-        continue;
-      }
-      modules.add(next);
-      const scanned = scan(next);
+    for (const [path, scanned] of loaded) {
       scanned.packages.forEach((name) => packages.add(name));
       scanned.env.forEach((name) => env.add(name));
-      scanned.reaches.forEach((what) => open.push(`${relative(root, next)}: ${what}`));
-      queue.push(...scanned.modules);
+      scanned.reaches.forEach((what) => open.push(`${relative(root, path)}: ${what}`));
     }
     // What open modules name, and everything that loads or names in turn, besides the modules themselves.
-    const named = new Set<string>();
-    const names = [...modules].flatMap((path) => scan(path).named);
-    for (let next = names.pop(); next !== undefined; next = names.pop()) {
-      if (modules.has(next) || named.has(next)) {
-        continue;
-      }
-      named.add(next);
-      const scanned = scan(next);
-      names.push(...scanned.modules, ...scanned.named);
-    }
+    const named = new Set(
+      (
+        await reach(
+          [...loaded.values()].flatMap((scanned) => scanned.named),
+          (path) => modules.has(path),
+          (scanned) => [...scanned.modules, ...scanned.named],
+        )
+      ).keys(),
+    );
     return {
       modules: [...modules].map((path) => relative(root, path)).sort(),
       named: [...named].map((path) => relative(root, path)).sort(),
@@ -173,10 +203,20 @@ export function createModuleGraph(root: string, sourceRoots: readonly string[] =
     };
   };
 
-  const loads = (path: string): string[] => {
-    const scanned = scan(join(root, path));
+  const inputs = (test: string): Promise<ITestInputs> => {
+    const known = testInputs.get(test);
+    if (known) {
+      return known;
+    }
+    const created = inputsNew(test);
+    testInputs.set(test, created);
+    return created;
+  };
+
+  const loads = async (path: string): Promise<string[]> => {
+    const scanned = await scan(join(root, path));
     return [...new Set([...scanned.modules, ...scanned.named])].map((file) => relative(root, file));
   };
 
-  return { inputs, loads };
+  return { inputs, loads, module: (path) => facts(join(root, path)) };
 }

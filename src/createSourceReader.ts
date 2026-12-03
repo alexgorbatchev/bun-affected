@@ -1,33 +1,85 @@
+import { extname } from "node:path";
 import { API } from "typescript/async";
+import type { SourceFile } from "typescript/ast";
+import { readModule } from "./readModule";
 import { readSource } from "./readSource";
-import type { IReadSource } from "./types";
+import type { IModuleFacts, IParsedSource } from "./types";
 
 export interface ISourceReader {
-  /** Parses `text` as the file at `path` (relative to the project root; its extension picks the syntax) and reads it. */
-  read: (path: string, text: string) => Promise<IReadSource>;
-  /** Stops the parser. Reading again starts a new one. */
+  /**
+   * Parses `text` as a file at `path` (its extension picks the syntax) and reads it both for judging its lines and for
+   * the module graph. The same text with the same syntax is parsed once, wherever it is read from.
+   */
+  parse: (path: string, text: string) => Promise<IParsedSource>;
+  /**
+   * What `text` says it does as a module, from the parse {@link parse} made of it, or from a parse of its own that
+   * reads nothing else: reading lines for judging costs more than parsing, and the module graph never needs them.
+   */
+  module: (path: string, text: string) => Promise<IModuleFacts>;
+  /** Stops the parser and forgets what it parsed. Parsing again starts a new one. */
   close: () => Promise<void>;
 }
 
+/** Reads what is needed from a parsed source. */
+type ReadTree<T> = (file: SourceFile) => T;
+
+function keyOf(extension: string, text: string): string {
+  return `${extension}:${Bun.hash(text).toString(36)}:${text.length}`;
+}
+
 /**
- * Reads sources with the TypeScript parser. The parser runs in a process of its own, started on the first read, so a
- * selection that judges no file never starts it.
+ * Reads sources with the TypeScript parser. The parser runs in a process of its own, started on the first parse. A
+ * selection parses the files it judges first, so the module graph finds them parsed.
  */
 export function createSourceReader(): ISourceReader {
   let api: API | undefined;
+  const parsed = new Map<string, Promise<IParsedSource>>();
+  const modules = new Map<string, Promise<IModuleFacts>>();
+
+  const withTree = async <T>(extension: string, text: string, read: ReadTree<T>): Promise<T> => {
+    api ??= new API();
+    const retained = await api.createSourceFile(`/source${extension}`, text);
+    try {
+      return read(retained.sourceFile);
+    } finally {
+      await retained.dispose();
+    }
+  };
+
   return {
-    read: async (path, text) => {
-      api ??= new API();
-      const retained = await api.createSourceFile(`/${path.replace(/^\/+/, "")}`, text);
-      try {
-        return readSource(retained.sourceFile);
-      } finally {
-        await retained.dispose();
+    parse: (path, text) => {
+      const extension = extname(path) || ".ts";
+      const key = keyOf(extension, text);
+      const known = parsed.get(key);
+      if (known) {
+        return known;
       }
+      const created = withTree(extension, text, (file) => ({ source: readSource(file), module: readModule(file) }));
+      parsed.set(key, created);
+      if (!modules.has(key)) {
+        modules.set(
+          key,
+          created.then(({ module }) => module),
+        );
+      }
+      return created;
+    },
+    module: (path, text) => {
+      const extension = extname(path) || ".ts";
+      const key = keyOf(extension, text);
+      const known = modules.get(key);
+      if (known) {
+        return known;
+      }
+      const created = withTree(extension, text, readModule);
+      modules.set(key, created);
+      return created;
     },
     close: async () => {
       const running = api;
       api = undefined;
+      parsed.clear();
+      modules.clear();
       await running?.close();
     },
   };

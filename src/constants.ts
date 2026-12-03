@@ -1,4 +1,4 @@
-import type { IEverythingRule } from "./types";
+import type { IEverythingRule, ITestInputs } from "./types";
 
 /** Version of the map file format; a map of another version is not read. */
 export const MAP_VERSION = 1;
@@ -38,3 +38,6 @@ export const DEFAULT_MAP_TIMEOUT_MS = 30_000;
 
 /** The reason a configuration file selects everything. */
 export const CONFIG_FILE_REASON = "the bun-affected configuration";
+
+/** The graph of a test that loads nothing. */
+export const EMPTY_TEST_INPUTS: ITestInputs = { modules: [], named: [], packages: [], env: [], open: [] };
