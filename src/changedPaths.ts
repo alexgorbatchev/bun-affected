@@ -7,7 +7,7 @@ import type { IChangedPaths } from "./types";
  */
 export async function changedPaths(git: GitRunner, base: string): Promise<IChangedPaths> {
   const mergeBase = await git(["merge-base", base, "HEAD"]).catch((error: Error) => {
-    throw new Error(`git found no merge base of ${base} and HEAD: ${error.message}`);
+    throw new Error(`git found no merge base of ${base} and HEAD: ${error.message}`, { cause: error });
   });
   const commit = mergeBase.trim();
   const differ = outputLines(await git(["diff", "--name-only", "--no-renames", commit]));

@@ -149,6 +149,8 @@ describe("selecting by imports", () => {
     await expect(run).rejects.toThrow(
       new Error("git found no merge base of origin/main and HEAD: git merge-base origin/main HEAD exited with 1"),
     );
+    const error = await run.catch((caught: Error) => caught);
+    expect(error).toHaveProperty("cause.message", "git merge-base origin/main HEAD exited with 1");
   });
 
   test("a base that does not exist is an error that names it", async () => {
