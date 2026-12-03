@@ -133,6 +133,37 @@ An `everything` rule has these keys:
 | `scriptsByLines` | With a map, a matching script is judged by the lines it changed like any source. A match that is not a script still selects everything. |
 | `otherReason` | The reason reported for a match that is not a script when `scriptsByLines` is set. |
 
+# Browser and other test runners
+
+Use a separate configuration for a suite whose tests run outside Bun, such as Playwright, Storybook or native browser tests. The adapter runs the files and writes a source-mapped LCOV report for each file while building the map. Collect coverage from the browser and any application process whose behavior the tests verify. Keep each suite's maps in its own directory.
+
+```ts
+import { DEFAULT_EVERYTHING, defineConfig } from "bun-affected";
+
+export default defineConfig({
+  tests: ["e2e/**/*.test.ts"],
+  mapDir: ".cache/bun-affected-e2e",
+  everything: [
+    ...DEFAULT_EVERYTHING,
+    { match: ["playwright.config.ts", "e2e/setup/**"], reason: "browser test setup" },
+  ],
+  runner: {
+    run: ["bun", "scripts/run-browser-tests.ts"],
+    coverage: ["bun", "scripts/record-browser-coverage.ts"],
+  },
+});
+```
+
+```bash
+bunx bun-affected map build --config e2e.affected.config.ts --jobs 2
+bunx bun-affected list --config e2e.affected.config.ts --why
+bunx bun-affected run --config e2e.affected.config.ts -- --workers 2
+```
+
+Both commands run from the project root without a shell. `run` receives the arguments after `--` followed by the selected `./`-prefixed paths. `coverage` receives one `./`-prefixed path and writes the report to `BUN_AFFECTED_LCOV`. It receives the configured per-test limit in milliseconds through `BUN_AFFECTED_TEST_TIMEOUT_MS`. Adapters pass that limit to their runner and return its exit code. Use literal file selection in the adapter if its runner interprets file arguments as patterns. LCOV source paths must be absolute paths under the project root or paths relative to it, with line numbers mapped back to the original source. Keep tests and runner infrastructure out of the report unless they are application sources.
+
+When imports cannot prove what a test sees at runtime, selection errs on the side of running it. A missing map or a changed source the map cannot judge selects the external suite. A file that failed, produced no usable report or gave inconsistent coverage stays eligible for source changes even when other files have coverage. Start with `list --why` before enabling selection in a gate.
+
 # Options & Flags
 
 `bun-affected map build`
@@ -154,7 +185,7 @@ An `everything` rule has these keys:
 
 `bun-affected run [--base <ref>] [--mode <hot|imports>] [-- <bun test args>]`
 
-Takes the same `--base` and `--mode` as `list`. Everything after `--` goes to `bun test` before the selected files. When no test file is selected, it prints `No test file is affected by this change; nothing to run.` and exits 0.
+Takes the same `--base` and `--mode` as `list`. All commands accept `--config <file>` for a separate suite. Everything after `--` goes to the configured runner (Bun by default) before the selected files. When no test file is selected, it prints `No test file is affected by this change; nothing to run.` and exits 0.
 
 # Library
 

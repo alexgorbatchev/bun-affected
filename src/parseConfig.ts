@@ -1,8 +1,9 @@
 import { isRecord, isStringList } from "./isRecord";
-import type { IAffectedConfig, IEverythingRule, IMapSettings, PathMatch } from "./types";
+import type { IAffectedConfig, IEverythingRule, IMapSettings, ITestRunner, PathMatch } from "./types";
 
-const CONFIG_KEYS = ["tests", "sourceRoots", "everything", "mapDir", "base", "map"];
+const CONFIG_KEYS = ["tests", "sourceRoots", "everything", "mapDir", "base", "map", "runner"];
 const MAP_KEYS = ["keep", "ancestors", "runTwiceSeconds", "timeoutMs"];
+const RUNNER_KEYS = ["run", "coverage"];
 const RULE_KEYS = ["match", "reason", "scriptsByLines", "otherReason"];
 
 function fail(source: string, message: string): never {
@@ -70,13 +71,28 @@ function parseMapSettings(value: unknown, source: string): IMapSettings | undefi
   };
 }
 
+function parseCommand(value: unknown, source: string, name: string): readonly string[] {
+  if (!isStringList(value) || !value[0]) return fail(source, `runner.${name} must be a command and arguments`);
+  return value;
+}
+
+function parseRunner(value: unknown, source: string): ITestRunner | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) return fail(source, "runner must be an object");
+  checkKeys(value, RUNNER_KEYS, source, "runner");
+  return {
+    run: parseCommand(value["run"], source, "run"),
+    coverage: parseCommand(value["coverage"], source, "coverage"),
+  };
+}
+
 /** Checks a configuration read from a file and returns it typed; `source` names the file in the errors. */
 export function parseConfig(value: unknown, source: string): IAffectedConfig {
   if (!isRecord(value)) {
     return fail(source, "the configuration must be an object");
   }
   checkKeys(value, CONFIG_KEYS, source, "the configuration");
-  const { tests, sourceRoots, everything, mapDir, base, map } = value;
+  const { tests, sourceRoots, everything, mapDir, base, map, runner } = value;
   if (tests !== undefined && typeof tests !== "string" && !isStringList(tests)) {
     return fail(source, "tests must be a glob or a list of globs");
   }
@@ -99,5 +115,6 @@ export function parseConfig(value: unknown, source: string): IAffectedConfig {
     mapDir,
     base,
     map: parseMapSettings(map, source),
+    runner: parseRunner(runner, source),
   };
 }

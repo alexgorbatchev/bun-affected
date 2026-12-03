@@ -1,3 +1,4 @@
+import { loadConfig } from "./loadConfig";
 import { selectAffected, type ISelectAffectedOptions } from "./selectAffected";
 import type { IAffectedResult } from "./types";
 
@@ -23,13 +24,17 @@ export function bunTestArgs(result: IAffectedResult, testArgs: readonly string[]
 
 /** Selects the affected test files and runs them with `bun test`. Runs nothing when none is selected. */
 export async function runAffected(options: IRunAffectedOptions): Promise<IAffectedRun> {
-  const result = await selectAffected(options);
+  const config = options.config ?? (await loadConfig(options.root));
+  const result = await selectAffected({ ...options, config });
   options.onSelected?.(result);
   if (result.files.length === 0) {
     return { result };
   }
   const output = options.isQuiet ? "ignore" : "inherit";
-  const child = Bun.spawn([process.execPath, ...bunTestArgs(result, options.testArgs)], {
+  const command = config.runner
+    ? [...config.runner.run, ...(options.testArgs ?? []), ...result.files.map(({ file }) => `./${file}`)]
+    : [process.execPath, ...bunTestArgs(result, options.testArgs)];
+  const child = Bun.spawn(command, {
     cwd: options.root,
     stdin: output,
     stdout: output,

@@ -73,6 +73,7 @@ async function selectWith(
       inputs: graph.inputs,
       exists,
       everything: config.everything,
+      shouldRunAllOnChange: config.runner !== undefined,
     });
     return {
       mode,
@@ -108,6 +109,7 @@ async function selectWith(
     changed,
     tests,
     map: reader.map,
+    hasExternalCoverage: config.runner !== undefined,
     everything: config.everything,
     inputs: graph.inputs,
     exists,

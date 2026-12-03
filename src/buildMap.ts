@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { DEFAULT_MAP_TIMEOUT_MS, DEFAULT_RUN_TWICE_SECONDS } from "./constants";
 import { createCollector, type IRunRecord } from "./createCollector";
 import { parseLcov } from "./parseLcov";
@@ -14,6 +14,8 @@ export interface IBuildMapOptions {
   jobs: number;
   /** The commit the map is built from. */
   revision: string;
+  /** External test command prefix. The file path is appended and BUN_AFFECTED_LCOV names the report. */
+  coverageCommand?: readonly string[];
   /** Per-test timeout of each run, in milliseconds. */
   timeoutMs?: number;
   /** The environment of each run. Defaults to this process's. */
@@ -55,7 +57,8 @@ function hitsMatch(a: Map<string, ILineHits>, b: Map<string, ILineHits>): boolea
 export async function buildMap(options: IBuildMapOptions): Promise<IBuiltMap> {
   const { root, tests } = options;
   const isTemporary = options.outputDir === undefined;
-  const output = options.outputDir ?? mkdtempSync(join(tmpdir(), "bun-affected-"));
+  const output =
+    options.outputDir === undefined ? mkdtempSync(join(tmpdir(), "bun-affected-")) : resolve(options.outputDir);
   const gathered = createCollector(tests);
   const failed: string[] = [];
   const unsteady: string[] = [];
@@ -76,25 +79,40 @@ export async function buildMap(options: IBuildMapOptions): Promise<IBuiltMap> {
     const folder = join(output, name);
     mkdirSync(folder, { recursive: true });
     const started = performance.now();
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        "test",
-        `./${tests[index]}`,
-        `--timeout=${options.timeoutMs ?? DEFAULT_MAP_TIMEOUT_MS}`,
-        "--coverage",
-        "--coverage-reporter=lcov",
-        `--coverage-dir=${folder}`,
-      ],
-      { cwd: root, env: options.env ?? process.env, stdout: "ignore", stderr: Bun.file(join(folder, "log")) },
-    );
+    const lcov = join(folder, "lcov.info");
+    const target = `./${tests[index]}`;
+    const timeoutMs = options.timeoutMs ?? DEFAULT_MAP_TIMEOUT_MS;
+    const command = options.coverageCommand
+      ? [...options.coverageCommand, target]
+      : [
+          process.execPath,
+          "test",
+          target,
+          `--timeout=${timeoutMs}`,
+          "--coverage",
+          "--coverage-reporter=lcov",
+          `--coverage-dir=${folder}`,
+        ];
+    const env = options.env ?? process.env;
+    const log = Bun.file(join(folder, "log"));
+    const child = Bun.spawn(command, {
+      cwd: root,
+      env: options.coverageCommand
+        ? { ...env, BUN_AFFECTED_LCOV: lcov, BUN_AFFECTED_TEST_TIMEOUT_MS: String(timeoutMs) }
+        : env,
+      stdout: "ignore",
+      stderr: log,
+    });
     running.add(child);
     const exit = await child.exited;
     running.delete(child);
     const seconds = Math.round(performance.now() - started) / 1000;
-    const lcov = join(folder, "lcov.info");
-    const hits = existsSync(lcov) ? parseLcov(readFileSync(lcov, "utf8"), root) : undefined;
-    const isPassed = exit === 0 && Boolean(hits?.size);
+    const report = Bun.file(lcov);
+    const hits = (await report.exists()) ? parseLcov(await report.text(), root) : undefined;
+    const isPassed =
+      exit === 0 &&
+      Boolean(hits?.size) &&
+      (!options.coverageCommand || [...(hits?.values() ?? [])].some(({ hit }) => hit.length > 0));
     // The end of the log says why a run failed; its report is of no use.
     if (isPassed) {
       rmSync(folder, { recursive: true, force: true });

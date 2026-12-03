@@ -70,6 +70,7 @@ export async function buildStoredMap(options: IBuildStoredMapOptions): Promise<I
     const built = await buildMap({
       root: testRoot,
       tests,
+      coverageCommand: config.runner?.coverage,
       jobs: options.jobs ?? availableParallelism(),
       revision,
       timeoutMs: config.map.timeoutMs,
