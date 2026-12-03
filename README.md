@@ -59,7 +59,7 @@ bunx bun-affected run -- --timeout 30000
 Sample Output:
 
 ```
-2 of 120 test files, base origin/main@4d150a1, map 0f3a9c5, 0 by imports
+2 of 120 test files, base origin/main@9e1b4c2, map 0f3a9c5, 0 by imports
 tests/parse.test.ts
 tests/format.test.ts
 ```
