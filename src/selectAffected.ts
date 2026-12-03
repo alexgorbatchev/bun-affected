@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { changedPaths } from "./changedPaths";
-import { createGitRunner } from "./git";
+import { createGitRunner, gitSync } from "./git";
 import { createLineReader } from "./createLineReader";
 import { createModuleGraph } from "./createModuleGraph";
 import { findTestFiles } from "./findTestFiles";
@@ -21,6 +21,10 @@ export interface ISelectAffectedOptions {
   base?: string;
   /** `hot` judges by lines when a map exists and by imports otherwise; `imports` always follows imports. Default `hot`. */
   mode?: SelectionMode;
+}
+
+function tipOf(root: string, ref: string): string | null {
+  return gitSync(root, ["rev-parse", `${ref}^{commit}`])?.trim() ?? null;
 }
 
 /** Whether `path` (relative to `root`) is in the working tree now. */
@@ -56,6 +60,7 @@ export async function selectAffected(options: ISelectAffectedOptions): Promise<I
     return {
       mode,
       base,
+      baseCommit: tipOf(root, base),
       comparedWith: found.commit,
       changed: found.paths,
       total: tests.length,
@@ -67,6 +72,7 @@ export async function selectAffected(options: ISelectAffectedOptions): Promise<I
     };
   }
 
+  const foundBase = findBase(config, options.base);
   let fallbackCommit: string | undefined;
   const reader = createLineReader({
     root,
@@ -98,7 +104,8 @@ export async function selectAffected(options: ISelectAffectedOptions): Promise<I
   const testFallbacks: IFallback[] = selection.blind.map(({ test, why }) => ({ kind: "test", name: test, why }));
   return {
     mode,
-    base: findBase(config, options.base) ?? null,
+    base: foundBase ?? null,
+    baseCommit: foundBase === undefined ? null : tipOf(root, foundBase),
     comparedWith: reader.map?.revision ?? fallbackCommit ?? "",
     changed,
     total: tests.length,

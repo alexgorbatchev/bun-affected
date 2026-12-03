@@ -11,15 +11,32 @@ function lines(text: string): string[] {
 }
 
 describe("bun-affected list", () => {
-  test("prints one selected file per line on stdout and the summary on stderr", () => {
+  test("prints one summary line and then one selected file per line, without reasons", () => {
     const repo = createFixtureRepo(fixture_linkedProject);
     repo.write("src/lazy.ts", 'export const lazy = (): string => "changed";\n');
 
     const run = runCli(repo.root, ["list", "--mode", "imports"]);
 
     expect(run.exitCode).toBe(0);
-    expect(lines(run.stdout)).toEqual(["tests/dynamic.test.ts"]);
-    expect(lines(run.stderr).length).toBe(1);
+    expect(lines(run.stdout)).toEqual([
+      `1 of 7 test files, base origin/main@${repo.head().slice(0, 7)}, map none, 1 by imports`,
+      "tests/dynamic.test.ts",
+    ]);
+    expect(run.stderr).toBe("");
+  });
+
+  test("with --why adds up to three reasons to the line of each file", () => {
+    const repo = createFixtureRepo(fixture_linkedProject);
+    repo.write("src/util.ts", "export const double = (value: number): number => value + value;\n");
+    repo.write("src/leaf.ts", 'export const leaf = (): string => "changed";\n');
+
+    const run = runCli(repo.root, ["list", "--mode", "imports", "--why"]);
+
+    expect(lines(run.stdout).slice(1)).toEqual([
+      "tests/double.test.ts (src/util.ts)",
+      "tests/reexport.test.ts (src/leaf.ts)",
+      "tests/triple.test.ts (src/util.ts)",
+    ]);
   });
 
   test("with --json prints every file with its reasons, the base and the fallbacks", () => {
@@ -32,6 +49,7 @@ describe("bun-affected list", () => {
     expect(JSON.parse(run.stdout)).toEqual({
       mode: "imports",
       base: "origin/main",
+      baseCommit: fork,
       comparedWith: fork,
       map: null,
       changed: ["src/leaf.ts"],
@@ -73,7 +91,10 @@ describe("bun-affected run", () => {
     const run = runCli(repo.root, ["run", "--mode", "imports"]);
 
     expect(run.exitCode).toBe(0);
-    expect(lines(run.stdout)).toEqual(["No test file is affected by this change; nothing to run."]);
+    expect(lines(run.stdout)).toEqual([
+      `0 of 7 test files, base origin/main@${repo.head().slice(0, 7)}, map none, 0 by imports`,
+      "No test file is affected by this change; nothing to run.",
+    ]);
   });
 
   test("runs the selected files with bun test and passes the arguments after -- on", () => {
@@ -83,6 +104,11 @@ describe("bun-affected run", () => {
     const run = runCli(repo.root, ["run", "--mode", "imports", "--", "--timeout", "20000"]);
 
     expect(run.exitCode).toBe(0);
+    // The summary line comes first and the file list is never printed; what follows is bun test's own output.
+    expect(lines(run.stdout).filter((line) => line.endsWith(".test.ts"))).toEqual([]);
+    expect(lines(run.stdout)[0]).toBe(
+      `1 of 7 test files, base origin/main@${repo.head().slice(0, 7)}, map none, 1 by imports`,
+    );
     expect(lines(run.stderr).filter((line) => line === " 1 pass")).toEqual([" 1 pass"]);
   });
 
@@ -97,10 +123,21 @@ describe("bun-affected run", () => {
 });
 
 describe("bun-affected map build", () => {
-  test("keeps the map of the commit under the map folder and prints what it holds", () => {
+  test("keeps the map of the commit and prints one line of counts and where it is kept", () => {
     const repo = createFixtureRepo(fixture_linkedProject);
 
     const run = runCli(repo.root, ["map", "build", "--jobs", "2"]);
+
+    expect(run.exitCode).toBe(0);
+    expect(lines(run.stdout)).toEqual([
+      `map ${repo.head().slice(0, 7)}: 7 test files, 6 sources, 2 failed, 0 unsteady, kept ${join(repo.root, ".cache/bun-affected", `${repo.head()}.json.gz`)}`,
+    ]);
+  });
+
+  test("with --json prints the result as JSON", () => {
+    const repo = createFixtureRepo(fixture_linkedProject);
+
+    const run = runCli(repo.root, ["map", "build", "--jobs", "2", "--json"]);
     const printed = JSON.parse(run.stdout);
 
     expect(run.exitCode).toBe(0);

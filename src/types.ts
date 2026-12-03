@@ -257,6 +257,8 @@ export interface IAffectedResult {
   mode: "hot" | "imports";
   /** The ref the change was compared with; nothing when a map judged the change and no ref exists. */
   base: string | null;
+  /** The commit the base ref points to, nothing when there is no base. */
+  baseCommit: string | null;
   /** The commit the working tree was compared with: the map's commit, or the merge base of the base ref and HEAD. */
   comparedWith: string;
   changed: string[];

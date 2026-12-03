@@ -10,6 +10,7 @@ afterEach(removeFixtureRepos);
 const SELECTION: IAffectedResult = {
   mode: "hot",
   base: "origin/main",
+  baseCommit: "0123456789abcdef0123",
   comparedWith: "0123456789abcdef0123",
   changed: ["src/a.ts", "src/b.ts"],
   total: 10,
@@ -25,23 +26,19 @@ const SELECTION: IAffectedResult = {
 
 describe("describing a selection", () => {
   test("says what it compared with, how many paths changed and how many files were chosen", () => {
-    expect(describeAffected(SELECTION)).toBe(
-      "bun-affected against the map of fedcba987654: 2 changed paths select 2 of 10 test files; 1 judged by imports, not lines",
+    expect(describeAffected(SELECTION)).toBe("2 of 10 test files, base origin/main@0123456, map fedcba9, 1 by imports");
+  });
+
+  test("names no map when none was used, counts every file as chosen by imports in imports mode, and no base when there is none", () => {
+    const imports: IAffectedResult = { ...SELECTION, mode: "imports", map: null, fallbacks: [] };
+
+    expect(describeAffected(imports)).toBe("2 of 10 test files, base origin/main@0123456, map none, 2 by imports");
+    expect(describeAffected({ ...imports, base: null, baseCommit: null })).toBe(
+      "2 of 10 test files, base none, map none, 2 by imports",
     );
   });
 
-  test("names the base when no map was used, and no base when there is none", () => {
-    const imports: IAffectedResult = { ...SELECTION, map: null, fallbacks: [], changed: ["src/a.ts"] };
-
-    expect(describeAffected(imports)).toBe(
-      "bun-affected against origin/main (0123456789ab): 1 changed path selects 2 of 10 test files",
-    );
-    expect(describeAffected({ ...imports, base: null })).toBe(
-      "bun-affected against no base (0123456789ab): 1 changed path selects 2 of 10 test files",
-    );
-  });
-
-  test("names the paths that select every test", () => {
+  test("counts every test file when a path selects them all", () => {
     const everything: IAffectedResult = {
       ...SELECTION,
       everything: [
@@ -52,17 +49,27 @@ describe("describing a selection", () => {
       ],
     };
 
-    expect(describeAffected(everything)).toBe(
-      "bun-affected against the map of fedcba987654: 2 changed paths, among them package.json (dependencies), bun.lock (dependencies), tsconfig.json (compiler settings), so every one of the 10 test files runs",
+    expect(describeAffected({ ...everything, files: [] })).toBe(
+      "10 of 10 test files, base origin/main@0123456, map fedcba9, 1 by imports",
     );
   });
 
-  test("lists the files, with up to three reasons each when asked", () => {
+  test("lists the files, with up to three reasons on the same line when asked", () => {
     expect(formatFiles(SELECTION, false)).toEqual(["tests/a.test.ts", "tests/b.test.ts"]);
     expect(formatFiles(SELECTION, true)).toEqual([
-      "tests/a.test.ts\tsrc/a.ts:1-2, src/a.ts:5, src/b.ts:7 and 1 more",
+      "tests/a.test.ts (src/a.ts:1-2, src/a.ts:5, src/b.ts:7)",
       "tests/b.test.ts",
     ]);
+  });
+
+  test("gives a file that every change selects the paths that did it as its reasons", () => {
+    const everything: IAffectedResult = {
+      ...SELECTION,
+      files: [{ file: "tests/a.test.ts", because: [] }],
+      everything: [{ path: "package.json", what: "dependencies" }],
+    };
+
+    expect(formatFiles(everything, true)).toEqual(["tests/a.test.ts (package.json (dependencies))"]);
   });
 
   test("prints a file that every change selects with the paths that did it as its reasons", () => {

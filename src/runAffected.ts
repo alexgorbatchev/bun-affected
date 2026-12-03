@@ -6,6 +6,8 @@ export interface IRunAffectedOptions extends ISelectAffectedOptions {
   testArgs?: readonly string[];
   /** Keep the output of `bun test` from reaching this process's output. Its exit code is still returned. */
   isQuiet?: boolean;
+  /** Called with the selection before `bun test` starts, or instead of it when nothing is selected. */
+  onSelected?: (result: IAffectedResult) => void;
 }
 
 export interface IAffectedRun {
@@ -22,6 +24,7 @@ export function bunTestArgs(result: IAffectedResult, testArgs: readonly string[]
 /** Selects the affected test files and runs them with `bun test`. Runs nothing when none is selected. */
 export async function runAffected(options: IRunAffectedOptions): Promise<IAffectedRun> {
   const result = await selectAffected(options);
+  options.onSelected?.(result);
   if (result.files.length === 0) {
     return { result };
   }

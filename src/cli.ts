@@ -33,6 +33,7 @@ function passThrough(value: unknown): string[] {
 interface IListArgs {
   base?: string;
   json?: boolean;
+  why?: boolean;
   mode?: string;
 }
 
@@ -45,6 +46,7 @@ interface IRunArgs {
 interface IMapBuildArgs {
   commit?: string;
   jobs?: number;
+  json?: boolean;
 }
 
 async function listCommand(args: IListArgs): Promise<void> {
@@ -54,21 +56,21 @@ async function listCommand(args: IListArgs): Promise<void> {
     console.log(toJson(result));
     return;
   }
-  console.error(describeAffected(result));
-  for (const line of formatFiles(result, false)) {
+  console.log(describeAffected(result));
+  for (const line of formatFiles(result, args.why === true)) {
     console.log(line);
   }
 }
 
 async function runCommand(args: IRunArgs): Promise<void> {
   const root = process.cwd();
-  const { result, exitCode } = await runAffected({
+  const { exitCode } = await runAffected({
     root,
     base: args.base,
     mode: modeOf(args.mode),
     testArgs: args.testArgs,
+    onSelected: (selected) => console.log(describeAffected(selected)),
   });
-  console.error(describeAffected(result));
   if (exitCode === undefined) {
     console.log("No test file is affected by this change; nothing to run.");
     return;
@@ -91,19 +93,26 @@ async function mapBuildCommand(args: IMapBuildArgs): Promise<void> {
       }
     },
   });
+  const sources = Object.keys(built.map.sources).length;
+  if (args.json) {
+    console.log(
+      JSON.stringify(
+        {
+          revision: built.revision,
+          tests: built.map.tests.length,
+          sources,
+          failed: built.failed,
+          unsteady: built.unsteady,
+          kept: built.path,
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
   console.log(
-    JSON.stringify(
-      {
-        revision: built.revision,
-        tests: built.map.tests.length,
-        sources: Object.keys(built.map.sources).length,
-        failed: built.failed,
-        unsteady: built.unsteady,
-        kept: built.path,
-      },
-      null,
-      2,
-    ),
+    `map ${built.revision.slice(0, 7)}: ${built.map.tests.length} test files, ${sources} sources, ${built.failed.length} failed, ${built.unsteady.length} unsteady, kept ${built.path}`,
   );
 }
 
@@ -130,27 +139,38 @@ await yargs(hideBin(process.argv))
         (build) =>
           build
             .option("commit", { type: "string", describe: "The commit to build the map of (default: HEAD)" })
-            .option("jobs", { type: "number", describe: "Test files that run at once (default: the CPU count)" }),
-        (args) => mapBuildCommand({ commit: textOf(args.commit), jobs: numberOf(args.jobs) }),
+            .option("jobs", { type: "number", describe: "Test files that run at once (default: the CPU count)" })
+            .option("json", {
+              type: "boolean",
+              describe: "Print the result as JSON, with the names of the files left out",
+            }),
+        (args) => mapBuildCommand({ commit: textOf(args.commit), jobs: numberOf(args.jobs), json: args.json === true }),
       )
       .demandCommand(1),
   )
   .command(
     "list",
-    "Print the test files a change affects",
+    "Print a summary line and the test files a change affects",
     (list) =>
       list
         .option("base", baseOption)
+        .option("why", { type: "boolean", describe: "Add up to three reasons to each file, on its line" })
         .option("json", {
           type: "boolean",
-          describe: "Print every file with its reason, the map used and the fallbacks",
+          describe: "Print JSON, for programs: every file with its reasons, the map used and the fallbacks",
         })
         .option("mode", modeOption),
-    (args) => listCommand({ base: textOf(args.base), json: args.json === true, mode: textOf(args.mode) }),
+    (args) =>
+      listCommand({
+        base: textOf(args.base),
+        json: args.json === true,
+        why: args.why === true,
+        mode: textOf(args.mode),
+      }),
   )
   .command(
     "run [-- <bun test args>]",
-    "Run the test files a change affects with bun test",
+    "Print a summary line and run the test files a change affects with bun test",
     (run) => run.option("base", baseOption).option("mode", modeOption),
     (args) =>
       runCommand({
