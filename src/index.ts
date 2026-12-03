@@ -15,6 +15,8 @@ export { gitBlob } from "./gitBlob";
 export { createLineReader } from "./createLineReader";
 export type { ILineReader, ILineReaderOptions } from "./createLineReader";
 export { createModuleGraph } from "./createModuleGraph";
+export { createSourceReader } from "./createSourceReader";
+export type { ISourceReader } from "./createSourceReader";
 export { findEverything } from "./findEverything";
 export { findTestFiles } from "./findTestFiles";
 export { createGitRunner } from "./git";

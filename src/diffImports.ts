@@ -11,15 +11,6 @@ export interface IImportChange {
   effects: string[];
 }
 
-function escapeName(name: string): string {
-  return name.replace(/\$/g, "\\$");
-}
-
-/** Whether `name` stands as a word in `line`. */
-export function mentionsName(line: string, name: string): boolean {
-  return new RegExp(`(?<![\\w$])${escapeName(name)}(?![\\w$])`).test(line);
-}
-
 function isInImport(source: IReadSource, number: number): boolean {
   return source.imports.some((one) => number >= one.first && number <= one.last);
 }
@@ -53,9 +44,9 @@ export function diffImports(old: IReadSource, now: IReadSource): IImportChange {
     .filter(([local, from]) => is.get(local) !== from)
     .map(([local]) => local)
     .sort();
-  const uses = old.text.flatMap((line, at) =>
-    !isInImport(old, at + 1) && names.some((name) => mentionsName(line, name)) ? [at + 1] : [],
-  );
+  const uses = [...new Set(names.flatMap((name) => old.uses.get(name) ?? []))]
+    .filter((line) => !isInImport(old, line))
+    .sort((a, b) => a - b);
   const wasEffects = sourcesOf(old, true);
   const isEffects = sourcesOf(now, true);
   const wasLoaded = new Set([...sourcesOf(old, false), ...wasEffects]);

@@ -1,4 +1,4 @@
-import { diffImports, mentionsName } from "./diffImports";
+import { diffImports } from "./diffImports";
 import { findEverything } from "./findEverything";
 import { gitBlob } from "./gitBlob";
 import { judgeHunk } from "./judgeHunk";
@@ -7,10 +7,10 @@ import { lostExports } from "./lostExports";
 import { isScript, isTestFile } from "./pathKinds";
 import { parseHunks } from "./parseHunks";
 import { readCoverageMap } from "./readCoverageMap";
-import { readSource } from "./readSource";
 import { selectByImports } from "./selectByImports";
 import type {
   ICoverageMap,
+  IReadSource,
   IBlindTest,
   IBlock,
   IEverythingRule,
@@ -41,6 +41,8 @@ export interface ISelectByLinesOptions {
   resolve: (from: string, specifier: string) => string | undefined;
   /** Whether the test file lists a folder ({@link listsFolders}): it then runs for any change under its top folder. */
   lists: (test: string) => boolean;
+  /** Parses the text of the file at `path` and reads it for judging ({@link createSourceReader}). */
+  read: (path: string, text: string) => Promise<IReadSource>;
   /** What the path summary says about a path chosen by imports because there is no map. */
   noMapReason?: string;
 }
@@ -55,7 +57,7 @@ export interface ISelectByLinesOptions {
  * that lists a folder runs for every change under its top folder, since what it finds there is its input. Without a
  * map the import graph chooses everything, as {@link selectByImports} does.
  */
-export function selectByLines(options: ISelectByLinesOptions): IHotSelection {
+export async function selectByLines(options: ISelectByLinesOptions): Promise<IHotSelection> {
   const { tests, map } = options;
   const changed = [...new Set(options.changed.filter(Boolean))].sort();
   const chosen = new Map<string, string[]>();
@@ -164,10 +166,9 @@ export function selectByLines(options: ISelectByLinesOptions): IHotSelection {
       graph("it differs, but in no line");
       continue;
     }
-    const was = readSource(old);
-    const is = readSource(now);
+    const [was, is] = await Promise.all([options.read(path, old), options.read(path, now)]);
     const blocks: IBlock[] = [];
-    const lost = lostExports(old, now);
+    const lost = lostExports(was, is);
     const whole: string[] = lost.length ? [`it no longer exports ${lost.join(", ")}`] : [];
     let hasImportChange = false;
     const followed = new Set<string>();
@@ -182,11 +183,11 @@ export function selectByLines(options: ISelectByLinesOptions): IHotSelection {
       } else if (judged.kind === "uses" && !followed.has(judged.name)) {
         // The lines that use the function, each a difference of its own; one that is such a function too is followed in turn.
         followed.add(judged.name);
-        was.text.forEach((line, at) => {
-          if ((at + 1 < judged.first || at + 1 > judged.last) && mentionsName(line, judged.name)) {
-            judge({ oldStart: at + 1, oldCount: 1, newStart: 1, newCount: 0 });
+        for (const line of was.uses.get(judged.name) ?? []) {
+          if (line < judged.first || line > judged.last) {
+            judge({ oldStart: line, oldCount: 1, newStart: 1, newCount: 0 });
           }
-        });
+        }
       }
     };
     hunks.forEach(judge);

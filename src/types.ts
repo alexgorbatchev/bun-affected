@@ -14,6 +14,9 @@ export type LinesPredicate = (first: number, last: number) => boolean;
 
 export type LinePredicate = (line: number) => boolean;
 
+/** The line, counted from 1, that an offset into a text lies on. */
+export type LineOfOffset = (offset: number) => number;
+
 /** A pattern for source text and what a match of it is called. */
 export interface IReachPattern {
   pattern: RegExp;
@@ -188,11 +191,34 @@ export interface IImportStatement {
   names: Map<string, string>;
 }
 
-/** A source file read for judging: its lines, which of them are comment, and its import statements. */
+/** What one line of a source holds, read from its syntax tree. */
+export interface ILineFacts {
+  /** A token of the program starts or continues on the line: it is not blank, comment or JSDoc. */
+  isCode: boolean;
+  /** The first token of the line closes a bracket, brace or parenthesis. */
+  isCloser: boolean;
+  /** Every token on the line belongs to a declaration only the type checker sees. */
+  isType: boolean;
+  /** A function declaration of the module starts on the line. */
+  isFunction: boolean;
+  /**
+   * A declaration of the module starts on the line that does nothing when the module loads: variables without a value,
+   * with a literal or with a function, and a class without decorators or static code.
+   */
+  isQuiet: boolean;
+  /** The name of a function the module keeps in a variable without exporting it, declared by a statement starting here. */
+  kept?: string;
+}
+
+/** A source file read for judging: its lines and what they hold, its imports, exports and the uses of each name. */
 export interface IReadSource {
   text: string[];
-  comment: boolean[];
+  lines: ILineFacts[];
   imports: IImportStatement[];
+  /** Names the module exports as values, sorted; `* from <module>` for each module it re-exports whole. */
+  exports: string[];
+  /** The lines on which each name is referred to, ascending. */
+  uses: Map<string, number[]>;
 }
 
 /**

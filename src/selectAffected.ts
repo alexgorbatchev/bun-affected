@@ -4,6 +4,7 @@ import { changedPaths } from "./changedPaths";
 import { createGitRunner, gitSync } from "./git";
 import { createLineReader } from "./createLineReader";
 import { createModuleGraph } from "./createModuleGraph";
+import { createSourceReader } from "./createSourceReader";
 import { findTestFiles } from "./findTestFiles";
 import { loadConfig } from "./loadConfig";
 import { findBase, resolveBase } from "./resolveBase";
@@ -86,7 +87,8 @@ export async function selectAffected(options: ISelectAffectedOptions): Promise<I
     },
   });
   const changed = await reader.changed();
-  const selection = selectByLines({
+  const sources = createSourceReader();
+  const selection = await selectByLines({
     changed,
     tests,
     map: reader.map,
@@ -97,7 +99,8 @@ export async function selectAffected(options: ISelectAffectedOptions): Promise<I
     unseen: reader.unseen,
     resolve: reader.resolve,
     lists: reader.lists,
-  });
+    read: sources.read,
+  }).finally(sources.close);
   const pathFallbacks: IFallback[] = selection.paths
     .filter(({ by }) => by === "graph")
     .map(({ path, why }) => ({ kind: "path", name: path, why }));

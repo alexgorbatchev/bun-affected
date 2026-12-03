@@ -20,7 +20,7 @@
 
 - A map is one gzipped JSON file per commit in `.cache/bun-affected/<commit>.json.gz`. The newest 12 are kept.
 - A selection reads the map of the nearest ancestor of `HEAD` that has one (up to 400 commits back) and diffs the working tree against that commit, so an older map selects more files and never fewer.
-- Each changed block of code is widened to the function or block it sits in, found by indentation. A change to a comment, a type, or a function nothing called yet selects no test.
+- Each changed block of code is widened to the function or block it sits in, found by indentation. A change to a comment, a type, or a function nothing called yet selects no test. Comments, types, imports, exports and the uses of each name are read with the TypeScript parser, which runs in a process of its own while a selection judges changed lines.
 - A change that runs when a module loads (a top-level statement, a removed export, an import added for its effects) selects every test file that loaded the module.
 - Test files that run different lines on a second run, test files that fail while the map is built, test files that load no source file, and test files that start processes are left to the import graph. `list --json` names them under `fallbacks`.
 - A test file that lists a folder and reads its own location runs for any change under its top-level folder.

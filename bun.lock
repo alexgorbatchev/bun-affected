@@ -5,6 +5,7 @@
     "": {
       "name": "bun-affected",
       "dependencies": {
+        "typescript": "7.1.0-beta",
         "yargs": "18.2.0",
       },
       "devDependencies": {
@@ -15,7 +16,6 @@
         "oxfmt": "^0.74.0",
         "oxlint": "^1.89.0",
         "ts-unused": "^5.1.0",
-        "typescript": "7.1.0-beta",
       },
     },
   },
