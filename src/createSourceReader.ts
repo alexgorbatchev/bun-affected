@@ -16,7 +16,7 @@ export interface ISourceReader {
    * reads nothing else: reading lines for judging costs more than parsing, and the module graph never needs them.
    */
   module: (path: string, text: string) => Promise<IModuleFacts>;
-  /** Stops the parser and forgets what it parsed. Parsing again starts a new one. */
+  /** Stops the parser at once and forgets what it parsed. Parsing again starts a new one. */
   close: () => Promise<void>;
 }
 
@@ -27,22 +27,48 @@ function keyOf(extension: string, text: string): string {
   return `${extension}:${Bun.hash(text).toString(36)}:${text.length}`;
 }
 
+/** How long the parser waits for another parse before it stops, in milliseconds. */
+const IDLE_MS = 250;
+
 /**
- * Reads sources with the TypeScript parser. The parser runs in a process of its own, started on the first parse. A
- * selection parses the files it judges first, so the module graph finds them parsed.
+ * Reads sources with the TypeScript parser. The parser runs in a process of its own, started on the first parse and
+ * stopped once no parse has come for a quarter of a second, so a reader nobody closes never keeps the program running.
+ * What was read stays known after the parser stops. A selection parses the files it judges first, so the module graph
+ * finds them parsed.
  */
 export function createSourceReader(): ISourceReader {
   let api: API | undefined;
+  let active = 0;
+  let idle: Timer | undefined;
   const parsed = new Map<string, Promise<IParsedSource>>();
   const modules = new Map<string, Promise<IModuleFacts>>();
 
+  const stop = async (): Promise<void> => {
+    clearTimeout(idle);
+    idle = undefined;
+    const running = api;
+    api = undefined;
+    await running?.close();
+  };
+
   const withTree = async <T>(extension: string, text: string, read: ReadTree<T>): Promise<T> => {
-    api ??= new API();
-    const retained = await api.createSourceFile(`/source${extension}`, text);
+    clearTimeout(idle);
+    active++;
     try {
-      return read(retained.sourceFile);
+      api ??= new API();
+      const retained = await api.createSourceFile(`/source${extension}`, text);
+      try {
+        return read(retained.sourceFile);
+      } finally {
+        await retained.dispose();
+      }
     } finally {
-      await retained.dispose();
+      active--;
+      if (active === 0) {
+        // The timer alone never keeps the program running: only the parser does, and this stops it.
+        idle = setTimeout(stop, IDLE_MS);
+        idle.unref();
+      }
     }
   };
 
@@ -76,11 +102,9 @@ export function createSourceReader(): ISourceReader {
       return created;
     },
     close: async () => {
-      const running = api;
-      api = undefined;
       parsed.clear();
       modules.clear();
-      await running?.close();
+      await stop();
     },
   };
 }
