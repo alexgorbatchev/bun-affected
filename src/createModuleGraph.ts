@@ -82,12 +82,22 @@ export function createModuleGraph(
   };
 
   /** What the script at `path` (absolute) says it does; nothing for a file that is not a script or not there. */
-  const facts = async (path: string): Promise<IModuleFacts | undefined> => {
+  const readFacts = async (path: string): Promise<IModuleFacts | undefined> => {
     // A module that is not a script (JSON, text, styles) is an input by its content and loads nothing.
     if (!SCRIPT_EXTENSIONS.has(extname(path)) || !isFile(path)) {
       return undefined;
     }
     return reader.module(path, readFileSync(path, "utf8"));
+  };
+  const factsOf = new Map<string, Promise<IModuleFacts | undefined>>();
+  const facts = (path: string): Promise<IModuleFacts | undefined> => {
+    const known = factsOf.get(path);
+    if (known) {
+      return known;
+    }
+    const created = readFacts(path);
+    factsOf.set(path, created);
+    return created;
   };
 
   const scanNew = async (path: string): Promise<IScannedModule> => {

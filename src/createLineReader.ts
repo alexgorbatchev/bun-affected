@@ -40,9 +40,15 @@ export function createLineReader(options: ILineReaderOptions): ILineReader {
   const map = findNearestMap(options.mapDir, commits);
   const read = (path: string): string | undefined =>
     existsSync(join(root, path)) ? readFileSync(join(root, path), "utf8") : undefined;
-  const isUnseenModule = async (path: string): Promise<boolean> => {
-    const facts = await options.module(path);
-    return facts !== undefined && runsUnseen(path, facts);
+  const unseenModules = new Map<string, Promise<boolean>>();
+  const isUnseenModule = (path: string): Promise<boolean> => {
+    const known = unseenModules.get(path);
+    if (known) {
+      return known;
+    }
+    const created = options.module(path).then((facts) => facts !== undefined && runsUnseen(path, facts));
+    unseenModules.set(path, created);
+    return created;
   };
   return {
     map,
