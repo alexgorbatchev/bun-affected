@@ -25,7 +25,7 @@
 - Test files that run different lines on a second run, test files that fail while the map is built, test files that load no source file, and test files that start processes are left to the import graph. `list --json` names them under `fallbacks`.
 - A test file that lists a folder and reads its own location runs for any change under its top-level folder.
 - A map build runs each test file once, and a second time when the first run took 20 seconds or less. It needs a clean checkout and fails on uncommitted changes. With `--commit` for an older commit, it runs in a temporary checkout that shares the installed packages and is removed afterwards.
-- `list` prints file names on stdout and one summary line on stderr, `list --json` prints one JSON document on stdout.
+- `list` prints one summary line and then the file names on stdout, nothing on stderr. `run` prints the summary line, never the file list, and then `bun test` takes over. `--json` is printed only when asked for.
 - Without a map, or with `--mode imports`, the change is compared with the merge base of the base ref and `HEAD`, not with the base ref itself, so commits that landed on the base after the branch forked are not counted.
 - Exit codes: `run` exits with the exit code of `bun test`, or 0 when nothing is selected. Any other failure exits 1 with a message on stderr.
 
@@ -59,12 +59,12 @@ bunx bun-affected run -- --timeout 30000
 Sample Output:
 
 ```
-bun-affected against the map of 0f3a9c52d1e8: 1 changed path selects 2 of 120 test files
+2 of 120 test files, base origin/main@4d150a1, map 0f3a9c5, 0 by imports
 tests/parse.test.ts
 tests/format.test.ts
 ```
 
-`list --json` prints the selection with the reason for each file:
+The first line gives the count, the base, the map and how many were judged by imports. `list --why` adds up to three reasons to each file, on its line, and `list --json` prints everything for programs (never the default):
 
 ```json
 {
@@ -141,13 +141,15 @@ An `everything` rule has these keys:
 | :--- | :--- | :--- | :--- |
 | `--commit <sha>` | | `HEAD` | Commit to build the map of. A commit other than `HEAD` is built in a temporary checkout. |
 | `--jobs <n>` | | CPU count | Test files that run at once. |
+| `--json` | | `false` | Print the result as JSON instead of one line of counts. |
 
 `bun-affected list`
 
 | Flag | Short | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--base <ref>` | | configured base | Ref a change is compared with. |
-| `--json` | | `false` | Print every file with its reasons, the map used and the fallbacks. |
+| `--why` | | `false` | Add up to three reasons to each file, on its line. |
+| `--json` | | `false` | Print JSON for programs: every file with its reasons, the map used and the fallbacks. |
 | `--mode <hot\|imports>` | | `hot` | `hot` judges by lines when a map exists. `imports` follows imports only. |
 
 `bun-affected run [--base <ref>] [--mode <hot|imports>] [-- <bun test args>]`
