@@ -44,3 +44,7 @@ test-affected base="":
 
 # Validate source without applying fixes
 check: fmt-check lint typecheck unused test
+
+# Remove reinstallable dependencies and generated outputs
+clean:
+    git --literal-pathspecs clean -fdX -- node_modules/
