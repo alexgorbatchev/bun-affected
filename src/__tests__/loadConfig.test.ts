@@ -105,7 +105,7 @@ describe("a configuration that is wrong", () => {
     [
       "an unknown key",
       { tset: 1 },
-      'unknown key "tset" in the configuration; known keys: tests, sourceRoots, everything, mapDir, base, map, runner',
+      'unknown key "tset" in the configuration; known keys: tests, sourceRoots, everything, mapDir, base, map',
     ],
     ["tests that are not globs", { tests: 3 }, "tests must be a glob or a list of globs"],
     ["source roots that are not a list", { sourceRoots: "src" }, "sourceRoots must be a list of folders"],

@@ -49,14 +49,6 @@ export interface IMapSettings {
   timeoutMs?: number;
 }
 
-/** Runs an external suite. Commands are argument arrays, executed from the project root without a shell. */
-export interface ITestRunner {
-  /** Command prefix for running selected files. Runner arguments and explicit paths are appended. */
-  run: readonly string[];
-  /** Command prefix for running one explicit file and writing source-level LCOV to BUN_AFFECTED_LCOV. */
-  coverage: readonly string[];
-}
-
 /** The configuration a project writes, in `bun-affected.config.ts` or under `bun-affected` in package.json. */
 export interface IAffectedConfig {
   /** Globs of the test files, relative to the project root. Default: `*.test.*`, `*.spec.*`, `*_test.*` and `*_spec.*`. */
@@ -70,7 +62,6 @@ export interface IAffectedConfig {
   /** The ref a change is compared with. Default `origin/main`, or `origin/master` when there is no `origin/main`. */
   base?: string;
   map?: IMapSettings;
-  runner?: ITestRunner;
 }
 
 export interface IResolvedMapSettings {
@@ -92,7 +83,6 @@ export interface IResolvedConfig {
   mapDir: string;
   base?: string;
   map: IResolvedMapSettings;
-  runner?: ITestRunner;
 }
 
 /** What a test file's result can depend on, read from the module graph. */

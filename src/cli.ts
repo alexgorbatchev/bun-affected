@@ -31,7 +31,6 @@ function passThrough(value: unknown): string[] {
 }
 
 interface IListArgs {
-  config?: string;
   base?: string;
   json?: boolean;
   why?: boolean;
@@ -39,14 +38,12 @@ interface IListArgs {
 }
 
 interface IRunArgs {
-  config?: string;
   base?: string;
   mode?: string;
   testArgs: string[];
 }
 
 interface IMapBuildArgs {
-  config?: string;
   commit?: string;
   jobs?: number;
   json?: boolean;
@@ -54,8 +51,7 @@ interface IMapBuildArgs {
 
 async function listCommand(args: IListArgs): Promise<void> {
   const root = process.cwd();
-  const config = await loadConfig(root, {}, args.config);
-  const result = await selectAffected({ root, config, base: args.base, mode: modeOf(args.mode) });
+  const result = await selectAffected({ root, base: args.base, mode: modeOf(args.mode) });
   if (args.json) {
     console.log(toJson(result));
     return;
@@ -70,7 +66,6 @@ async function runCommand(args: IRunArgs): Promise<void> {
   const root = process.cwd();
   const { exitCode } = await runAffected({
     root,
-    config: await loadConfig(root, {}, args.config),
     base: args.base,
     mode: modeOf(args.mode),
     testArgs: args.testArgs,
@@ -85,7 +80,7 @@ async function runCommand(args: IRunArgs): Promise<void> {
 
 async function mapBuildCommand(args: IMapBuildArgs): Promise<void> {
   const root = process.cwd();
-  const config = await loadConfig(root, {}, args.config);
+  const config = await loadConfig(root);
   const built = await buildStoredMap({
     root,
     config,
@@ -135,7 +130,6 @@ const modeOption = {
 
 await yargs(hideBin(process.argv))
   .scriptName("bun-affected")
-  .option("config", { type: "string", describe: "Read a separate suite configuration" })
   .parserConfiguration({ "populate--": true })
   .command("map", "Work with the per-test coverage map", (map) =>
     map
@@ -150,13 +144,7 @@ await yargs(hideBin(process.argv))
               type: "boolean",
               describe: "Print the result as JSON, with the names of the files left out",
             }),
-        (args) =>
-          mapBuildCommand({
-            config: textOf(args.config),
-            commit: textOf(args.commit),
-            jobs: numberOf(args.jobs),
-            json: args.json === true,
-          }),
+        (args) => mapBuildCommand({ commit: textOf(args.commit), jobs: numberOf(args.jobs), json: args.json === true }),
       )
       .demandCommand(1),
   )
@@ -174,7 +162,6 @@ await yargs(hideBin(process.argv))
         .option("mode", modeOption),
     (args) =>
       listCommand({
-        config: textOf(args.config),
         base: textOf(args.base),
         json: args.json === true,
         why: args.why === true,
@@ -182,12 +169,11 @@ await yargs(hideBin(process.argv))
       }),
   )
   .command(
-    "run [-- <runner args>]",
-    "Print a summary line and run the test files a change affects with the configured runner",
+    "run [-- <bun test args>]",
+    "Print a summary line and run the test files a change affects with bun test",
     (run) => run.option("base", baseOption).option("mode", modeOption),
     (args) =>
       runCommand({
-        config: textOf(args.config),
         base: textOf(args.base),
         mode: textOf(args.mode),
         testArgs: passThrough(args["--"]),

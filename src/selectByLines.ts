@@ -44,8 +44,6 @@ export interface ISelectByLinesOptions {
   lists: (test: string) => Promise<boolean>;
   /** Parses the text of a file at `path` ({@link createSourceReader}), sharing the parse with the module graph. */
   parse: (path: string, text: string) => Promise<IParsedSource>;
-  /** The runner records the app's runtime coverage, including code outside the test process. */
-  hasExternalCoverage?: boolean;
   /** What the path summary says about a path chosen by imports because there is no map. */
   noMapReason?: string;
 }
@@ -97,7 +95,6 @@ export async function selectByLines(options: ISelectByLinesOptions): Promise<IHo
       inputs: options.inputs,
       exists: options.exists,
       everything: options.everything,
-      shouldRunAllOnChange: options.hasExternalCoverage,
     });
     if (byImports.everything.length) {
       return { everything: byImports.everything, files: byImports.files, paths, blind: [] };
@@ -124,7 +121,7 @@ export async function selectByLines(options: ISelectByLinesOptions): Promise<IHo
   };
   /** Whether the lines of `path` can be judged: the map ran a copy of it that is still there, and it is no test. */
   const isJudgeable = (path: string): boolean => {
-    if (!isScript(path) || isTestFile(path) || !reader.has(path) || !options.exists(path)) {
+    if (isTestFile(path) || !reader.has(path) || !options.exists(path)) {
       return false;
     }
     const { old, now } = compare(path);
@@ -138,19 +135,11 @@ export async function selectByLines(options: ISelectByLinesOptions): Promise<IHo
     }),
   );
   await loadGraphs();
-  // An external report can see the application process. When it cannot judge a path or test, spec imports alone
-  // cannot establish that the runtime code is unrelated.
-  const graphTargets = (path: string): readonly string[] =>
-    options.hasExternalCoverage ? tests : reached(path, tests);
   const [unseen, lists] = await Promise.all([
-    Promise.all(
-      tests.map(async (test) =>
-        reader.isJudged(test) && !options.hasExternalCoverage ? options.unseen(test) : undefined,
-      ),
-    ),
+    Promise.all(tests.map(async (test) => (reader.isJudged(test) ? options.unseen(test) : undefined))),
     Promise.all(tests.map(options.lists)),
   ]);
-  // A missing record leaves the test to conservative selection for every path.
+  // Tests the map cannot speak for: the import graph chooses them for every path.
   const blindTests: IBlindTest[] = tests.flatMap((test, at) => {
     if (!reader.isJudged(test)) {
       return [{ test, why: UNJUDGED_REASON }];
@@ -165,7 +154,7 @@ export async function selectByLines(options: ISelectByLinesOptions): Promise<IHo
       listing.filter((test) => path.startsWith(test.slice(0, test.indexOf("/") + 1))),
       `${path} (the test lists a folder, so a file near it may be its input)`,
     );
-    if (isTestFile(path) || (options.hasExternalCoverage && tests.includes(path))) {
+    if (isTestFile(path)) {
       paths.push({ path, by: "itself", why: "a test file", tests: select(reached(path, tests), path) });
       continue;
     }
@@ -175,17 +164,12 @@ export async function selectByLines(options: ISelectByLinesOptions): Promise<IHo
         : compare(path).old === undefined
           ? "new since the map"
           : "no test loaded it when the map was built";
-      paths.push({ path, by: "graph", why, tests: select(graphTargets(path), path) });
+      paths.push({ path, by: "graph", why, tests: select(reached(path, tests), path) });
       continue;
     }
-    const unseen = select(
-      options.hasExternalCoverage ? blind : reached(path, blind),
-      options.hasExternalCoverage
-        ? `${path} (no runtime coverage for this test)`
-        : `${path} (by imports: the map cannot speak for this test)`,
-    );
+    const unseen = select(reached(path, blind), `${path} (by imports: the map cannot speak for this test)`);
     const graph = (why: string): void => {
-      paths.push({ path, by: "graph", why, tests: select(graphTargets(path), path) });
+      paths.push({ path, by: "graph", why, tests: select(reached(path, tests), path) });
     };
     if (!options.exists(path)) {
       paths.push({

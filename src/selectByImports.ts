@@ -10,7 +10,6 @@ export interface ISelectByImportsOptions {
   /** Whether a path is in the working tree now. */
   exists: (path: string) => boolean;
   everything: readonly IEverythingRule[];
-  shouldRunAllOnChange?: boolean;
 }
 
 const UNRESOLVED = "a module that cannot be found";
@@ -25,9 +24,6 @@ export async function selectByImports(options: ISelectByImportsOptions): Promise
   const changed = [...new Set(options.changed.filter(Boolean))].sort();
   const everything = changed.flatMap((path) => findEverything(options.everything, path, false) ?? []);
   const deleted = changed.filter((path) => !options.exists(path));
-  if (!everything.length && options.shouldRunAllOnChange) {
-    everything.push(...changed.map((path) => ({ path, what: "no runtime coverage for the external suite" })));
-  }
   if (everything.length) {
     return { everything, files: options.tests.map((file) => ({ file, because: [] })), deleted };
   }

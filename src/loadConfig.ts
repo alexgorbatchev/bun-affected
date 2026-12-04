@@ -74,7 +74,6 @@ export function resolveConfig(root: string, config: IAffectedConfig, configPath?
     everything: [...(config.everything ?? DEFAULT_EVERYTHING), ...configRule],
     mapDir: isAbsolute(mapDir) ? mapDir : join(absoluteRoot, mapDir),
     base: config.base,
-    runner: config.runner,
     map: {
       keep: config.map?.keep ?? DEFAULT_MAP_KEEP,
       ancestors: config.map?.ancestors ?? DEFAULT_MAP_ANCESTORS,
@@ -88,27 +87,14 @@ export function resolveConfig(root: string, config: IAffectedConfig, configPath?
  * Reads the configuration of the project at `root`: `bun-affected.config.ts`, or the `bun-affected` key of
  * package.json when there is no such file. `overrides` replace what the file sets, key by key.
  */
-export async function loadConfig(
-  root: string,
-  overrides: IAffectedConfig = {},
-  file?: string,
-): Promise<IResolvedConfig> {
-  const explicitPath = file === undefined ? undefined : resolve(root, file);
-  const { config, configPath } =
-    explicitPath === undefined
-      ? await findConfig(resolve(root))
-      : { config: await readConfigFile(explicitPath), configPath: explicitPath };
-  const suiteMapDir =
-    explicitPath === undefined
-      ? undefined
-      : join(DEFAULT_MAP_DIR, Bun.hash(toPosix(relative(resolve(root), explicitPath))).toString(16));
+export async function loadConfig(root: string, overrides: IAffectedConfig = {}): Promise<IResolvedConfig> {
+  const { config, configPath } = await findConfig(resolve(root));
   const merged: IAffectedConfig = {
     tests: overrides.tests ?? config.tests,
     sourceRoots: overrides.sourceRoots ?? config.sourceRoots,
     everything: overrides.everything ?? config.everything,
-    mapDir: overrides.mapDir ?? config.mapDir ?? suiteMapDir,
+    mapDir: overrides.mapDir ?? config.mapDir,
     base: overrides.base ?? config.base,
-    runner: overrides.runner ?? config.runner,
     map: {
       keep: overrides.map?.keep ?? config.map?.keep,
       ancestors: overrides.map?.ancestors ?? config.map?.ancestors,

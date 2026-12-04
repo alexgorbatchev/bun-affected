@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { loadConfig } from "../loadConfig";
-import { runAffected } from "../runAffected";
 import { fixture_linkedProject } from "./fixtures";
 import { createFixtureRepo, removeFixtureRepos, runCli } from "./helpers";
 
@@ -162,59 +160,4 @@ describe("bun-affected map build", () => {
       "a map records what the tests of a commit ran, and this checkout has uncommitted changes: commit or stash them first",
     ]);
   });
-});
-
-const BROWSER_CONFIG = "browser.config.ts";
-const BROWSER_SOURCE =
-  "export function list() {\n  return 'list';\n}\n\nexport function detail() {\n  return 'detail';\n}\n";
-
-function browserRepo() {
-  return createFixtureRepo({
-    ".gitignore": ".cache/\n",
-    [BROWSER_CONFIG]: `export default {
-      tests: ["browser/**/*.stories.ts"],
-      mapDir: ".cache/browser",
-      runner: {
-        run: [${JSON.stringify(process.execPath)}, "run-browser.ts"],
-        coverage: [${JSON.stringify(process.execPath)}, "record-browser.ts"],
-      },
-    };`,
-    "src/app.ts": BROWSER_SOURCE,
-    "browser/list.stories.ts": "export {};\n",
-    "browser/detail.stories.ts": "export {};\n",
-    "browser/unrecorded.stories.ts": "export {};\n",
-    "run-browser.ts":
-      "console.log(JSON.stringify(Bun.argv.slice(2))); process.exitCode = Bun.argv.includes('--refuse') ? 9 : 0;",
-    "record-browser.ts": `
-      const file = Bun.argv[2];
-      const report = process.env.BUN_AFFECTED_LCOV;
-      if (!report || !file) throw new Error("missing runner arguments");
-      if (file.endsWith("unrecorded.stories.ts")) process.exit(1);
-      const isList = file.endsWith("list.stories.ts");
-      await Bun.write(report, "SF:src/app.ts\\nDA:2," + Number(isList) + "\\nDA:6," + Number(!isList) + "\\nend_of_record\\n");`,
-  });
-}
-
-test("builds browser coverage with an external runner and runs the affected files, including an unrecorded file", () => {
-  const repo = browserRepo();
-  const map = runCli(repo.root, ["map", "build", "--config", BROWSER_CONFIG, "--jobs", "2", "--json"]);
-  expect(map.exitCode).toBe(0);
-  expect(JSON.parse(map.stdout).failed).toEqual(["browser/unrecorded.stories.ts"]);
-  repo.write("src/app.ts", BROWSER_SOURCE.replace("return 'list'", "return 'updated list'"));
-  const run = runCli(repo.root, ["run", "--config", BROWSER_CONFIG, "--", "--refuse"]);
-  expect(run.exitCode).toBe(9);
-  expect(lines(run.stdout)[1]).toBe('["--refuse","./browser/list.stories.ts","./browser/unrecorded.stories.ts"]');
-});
-
-test("runs the external suite when no coverage map can establish the app impact", async () => {
-  const repo = browserRepo();
-  repo.write("src/app.ts", BROWSER_SOURCE.replace("return 'list'", "return 'updated list'"));
-  const config = await loadConfig(repo.root, {}, BROWSER_CONFIG);
-  const run = await runAffected({ root: repo.root, config, isQuiet: true });
-  expect(run.exitCode).toBe(0);
-  expect(run.result.files.map(({ file }) => file)).toEqual([
-    "browser/detail.stories.ts",
-    "browser/list.stories.ts",
-    "browser/unrecorded.stories.ts",
-  ]);
 });
