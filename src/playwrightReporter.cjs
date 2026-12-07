@@ -26,6 +26,8 @@ module.exports = class AffectedReporter {
         project,
         file,
         titles,
+        durationMs: test.results.reduce((duration, result) => duration + result.duration, 0),
+        diagnostic: outcome === "unexpected" ? test.results.at(-1)?.error?.message : undefined,
         relativeFile: relative(config.rootDir, file),
         outcome:
           outcome === "unexpected" ? "failed" : outcome === "expected" || outcome === "flaky" ? "passed" : "skipped",

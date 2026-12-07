@@ -1,10 +1,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { runAdapterProcess } from "./adapterProcess";
 import { SaxesParser } from "saxes";
-import type { IAdapterRun, ITestResult } from "./testAdapter";
+import type { IAdapterRun, IRunnerOptions, ITestResult } from "./testAdapter";
 
-export function readBunResults(xml: string, root: string): ITestResult[] {
+export function readBunResults(xml: string, root: string, includeDuration = false): ITestResult[] {
   const results: ITestResult[] = [];
   const parser = new SaxesParser();
   let parseFailed = false;
@@ -26,7 +27,12 @@ export function readBunResults(xml: string, root: string): ITestResult[] {
     const skipped = Number(attributes["skipped"]);
     const total = Number(attributes["tests"]);
     const outcome = failed > 0 ? "failed" : total > 0 && skipped === 0 && failed === 0 ? "passed" : "skipped";
-    results.push({ id, outcome });
+    const seconds = Number(attributes["time"]);
+    results.push({
+      id,
+      outcome,
+      ...(includeDuration && Number.isFinite(seconds) ? { durationMs: seconds * 1000 } : {}),
+    });
   });
   parser.on("closetag", () => {
     depth--;
@@ -40,30 +46,48 @@ interface IBunBatchOptions {
   ids: readonly string[];
   args: readonly string[];
   output?: number;
+  runner?: IRunnerOptions;
+  signal?: AbortSignal;
 }
 
-export async function runBunBatch({ root, ids, args, output }: IBunBatchOptions): Promise<IAdapterRun> {
+export async function runBunBatch({ root, ids, args, output, runner, signal }: IBunBatchOptions): Promise<IAdapterRun> {
   const directory = await mkdtemp(join(tmpdir(), "bun-affected-junit-"));
   const report = join(directory, "report.xml");
   try {
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        "test",
-        ...args,
-        "--reporter=junit",
-        `--reporter-outfile=${report}`,
-        ...ids.map((id) => `./${id}`),
-      ],
-      { cwd: root, stdin: "ignore", stdout: output ?? "inherit", stderr: output ?? "inherit" },
-    );
-    const code = await child.exited;
+    const command = [
+      process.execPath,
+      "test",
+      ...args,
+      "--reporter=junit",
+      `--reporter-outfile=${report}`,
+      ...ids.map((id) => `./${id}`),
+    ];
+    const result = runner
+      ? await runAdapterProcess(runner, command, { phase: "run", cwd: root, env: process.env, signal })
+      : await (async () => {
+          const child = Bun.spawn(command, {
+            cwd: root,
+            stdin: "ignore",
+            stdout: output ?? "inherit",
+            stderr: output ?? "inherit",
+          });
+          const exitCode = await child.exited;
+          return { exitCode, stdout: "", stderr: "", wasSignalled: child.signalCode !== null };
+        })();
     const file = Bun.file(report);
-    const results = (await file.exists()) ? readBunResults(await file.text(), root) : [];
-    // A nonzero process result without an attributed failure cannot certify the report.
+    const results = (await file.exists()) ? readBunResults(await file.text(), root, !!runner) : [];
+    // Without per-file isolation, an out-of-test error might be reported under a different file.
     const wasInterrupted =
-      child.signalCode !== null || (code !== 0 && !results.some(({ outcome }) => outcome === "failed"));
-    return { results, wasInterrupted };
+      !!signal?.aborted ||
+      !!result.wasSignalled ||
+      (result.exitCode !== 0 &&
+        ((runner && !args.includes("--isolate")) || !results.some(({ outcome }) => outcome === "failed")));
+
+    return {
+      results,
+      wasInterrupted,
+      ...(wasInterrupted && result.stderr.trim() ? { diagnostic: result.stderr.trim() } : {}),
+    };
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

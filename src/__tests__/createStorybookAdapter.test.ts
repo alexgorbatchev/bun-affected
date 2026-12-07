@@ -83,7 +83,15 @@ test("batches exact IDs and separates quiet same-file stories, decorators, and o
 
     repo.write("src/demo.stories.ts", source("a", 'import(window.name || "./b")'));
     const open = await planAdapterRun(options);
-    expect(open.selected).toContainEqual({ id: "demo--second", reason: "unresolved-inputs" });
+    expect(open.selected).toMatchObject([
+      {
+        id: "demo--second",
+        file: "src/demo.stories.ts",
+        title: "Demo",
+        name: "Same visible name",
+        reason: "unresolved-inputs",
+      },
+    ]);
   } finally {
     await server.stop(true);
   }

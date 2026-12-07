@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runAdapterProcess, runtimeDigest } from "./adapterProcess";
 import { createModuleGraph } from "./createModuleGraph";
 import { createSourceReader } from "./createSourceReader";
 import { isRecord } from "./isRecord";
@@ -24,6 +25,22 @@ const COMMON_INPUTS = [
   ".env.local",
   ".env.test.local",
 ];
+
+export interface IPlaywrightTestIdentity {
+  id: string;
+  file: string;
+  project: string;
+  titles: readonly string[];
+}
+
+export interface IPlaywrightAdapterOptions extends IConfiguredAdapterOptions {
+  /** A placeholder base URL can allow discovery without launching the real server. */
+  discoveryEnv?: Record<string, string>;
+  /** Scope for a single test, relative to the project. Undefined uses the enclosing boundary. */
+  testBoundaries?: (test: IPlaywrightTestIdentity) => readonly string[] | undefined;
+  /** Native reporters to retain alongside the package result reporter. */
+  reporters?: readonly string[];
+}
 
 interface IPlaywrightTest extends ITestResult {
   file: string;
@@ -68,10 +85,11 @@ function inside(root: string, path: string): string | undefined {
 
 async function invoke(
   root: string,
-  node: string,
+  runtime: readonly string[],
   cli: string,
-  config: string | undefined,
+  options: IPlaywrightAdapterOptions,
   selection?: readonly IPlaywrightTest[],
+  signal?: AbortSignal,
 ): Promise<IPlaywrightReport> {
   const directory = await mkdtemp(join(tmpdir(), "bun-affected-playwright-"));
   try {
@@ -81,29 +99,26 @@ async function invoke(
       await Bun.write(list, selection.map(listLine).join("\n"));
     }
     const command = [
-      node,
+      ...runtime,
       cli,
       "test",
-      ...(config ? ["--config", config] : []),
+      ...(options.config ? ["--config", options.config] : []),
       selection ? `--test-list=${list}` : "--list",
-      `--reporter=${REPORTER}`,
+      `--reporter=${[REPORTER, ...(selection ? (options.reporters ?? []) : [])].join(",")}`,
     ];
-    const child = Bun.spawn(command, {
+    const { exitCode, stdout, stderr } = await runAdapterProcess(options, command, {
+      phase: selection ? "run" : "discover",
       cwd: root,
-      env: { ...process.env, BUN_AFFECTED_PLAYWRIGHT_REPORT: output },
-      stdout: "pipe",
-      stderr: "pipe",
-      stdin: "ignore",
+      env: { ...process.env, ...(!selection && options.discoveryEnv), BUN_AFFECTED_PLAYWRIGHT_REPORT: output },
+      signal,
     });
-    const [code, stdout, stderr] = await Promise.all([
-      child.exited,
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-    ]);
     const report = Bun.file(output);
-    if (!(await report.exists()) || (!selection && code !== 0)) {
+    if (!(await report.exists()) || (!selection && exitCode !== 0)) {
+      if (selection && signal?.aborted) {
+        return { status: "interrupted", globalError: false, tests: [], projects: [], setup: [], hasWebServer: false };
+      }
       throw new Error(
-        stderr.trim() || stdout.trim() || `Playwright exited with code ${code} before reporting results.`,
+        stderr.trim() || stdout.trim() || `Playwright exited with code ${exitCode} before reporting results.`,
       );
     }
     return (await report.json()) as IPlaywrightReport;
@@ -114,7 +129,7 @@ async function invoke(
 
 async function discoverInputs(
   root: string,
-  options: IConfiguredAdapterOptions,
+  options: IPlaywrightAdapterOptions,
   report: IPlaywrightReport,
 ): Promise<IDiscoveredTest[]> {
   const reader = createSourceReader();
@@ -157,19 +172,28 @@ async function discoverInputs(
         ];
         const local = inputs.map((path) => inside(root, path));
         const graphs = await Promise.all(local.flatMap((path) => (path ? [graph.inputs(path)] : [])));
-        const boundaries = [
+        const specific = options.testBoundaries?.({
+          id: test.id,
+          file: relative(root, test.file),
+          project: test.project,
+          titles: test.titles,
+        });
+        const boundaries = specific ?? [
           ...(options.boundaries ?? []),
           ...[...names].flatMap((name) => options.projectBoundaries?.[name] ?? []),
         ];
         const browserRuntime = hasWebServer || [...names].some((name) => projects.get(name)?.baseURL);
         return {
           id: test.id,
+          file: relative(root, test.file),
+          title: test.titles.join(" › "),
           files: [...new Set(graphs.flatMap(({ modules, named }) => [...modules, ...named]))],
           boundaries,
           runtimeKey: JSON.stringify([...new Set(graphs.flatMap(({ packages }) => packages))].sort()),
           hasUnresolvedInputs:
             local.includes(undefined) ||
-            (!boundaries.length && (browserRuntime || graphs.some(({ open }) => open.length))),
+            (specific === undefined && !boundaries.length && browserRuntime) ||
+            (!boundaries.length && graphs.some(({ open }) => open.length)),
         };
       }),
     );
@@ -178,13 +202,13 @@ async function discoverInputs(
   }
 }
 
-export function createPlaywrightAdapter(options: IConfiguredAdapterOptions): ITestAdapter {
+export function createPlaywrightAdapter(options: IPlaywrightAdapterOptions): ITestAdapter {
   const root = resolve(options.root);
-  const node = Bun.which("node");
-  if (!node) {
-    throw new Error("The Playwright adapter requires Node.js on PATH.");
-  }
-  const nodeVersion = Bun.spawnSync([node, "--version"]).stdout.toString().trim();
+  const executable = options.runtime === "bun" ? process.execPath : Bun.which("node");
+  if (!executable) throw new Error("The Playwright adapter requires Node.js on PATH.");
+  const runtime = options.runtime === "bun" ? [executable, "--bun"] : [executable];
+  const runtimeVersion =
+    options.runtime === "bun" ? Bun.revision : Bun.spawnSync([executable, "--version"]).stdout.toString().trim();
   const fromProject = createRequire(join(root, "package.json"));
   const cli = fromProject.resolve("@playwright/test/cli");
   const manifest: unknown = fromProject("@playwright/test/package.json");
@@ -199,12 +223,18 @@ export function createPlaywrightAdapter(options: IConfiguredAdapterOptions): ITe
       ...(options.sharedFiles ?? []),
     ],
     get runtimeKey() {
-      const environment = Object.entries(process.env).sort(([left], [right]) => left.localeCompare(right));
-      const digest = Bun.SHA256.hash(JSON.stringify(environment), "hex");
-      return JSON.stringify([version, nodeVersion, process.platform, process.arch, digest, options.config]);
+      return JSON.stringify([
+        version,
+        runtimeVersion,
+        process.platform,
+        process.arch,
+        runtimeDigest(options.runtimeEnv),
+        options.config,
+        options.runtimeIdentity,
+      ]);
     },
     async discover() {
-      const report = await invoke(root, node, cli, options.config);
+      const report = await invoke(root, runtime, cli, options);
       report.tests = [...new Map(report.tests.map((test) => [test.id, test])).values()];
       for (const test of report.tests) {
         listLine(test);
@@ -218,40 +248,49 @@ export function createPlaywrightAdapter(options: IConfiguredAdapterOptions): ITe
       lastDiscovery = report;
       return discoverInputs(root, options, report);
     },
-    async run(ids) {
+    async run(ids, signal) {
       if (!ids.length) {
         return { results: [] };
       }
-      const discovery = lastDiscovery ?? (await invoke(root, node, cli, options.config));
+      const discovery = lastDiscovery ?? (await invoke(root, runtime, cli, options));
       const byId = new Map(discovery.tests.map((test) => [test.id, test]));
       const selected = ids.map((id) => {
         const test = byId.get(id);
         if (!test) throw new Error(`Unknown Playwright test ID: ${id}`);
         return test;
       });
-      const report = await invoke(root, node, cli, options.config, selected);
+      const report = await invoke(root, runtime, cli, options, selected, signal);
       const wanted = new Set(ids);
-      const byOutcome = new Map<string, ITestResult["outcome"]>();
-      for (const { id, outcome } of report.tests) {
-        if (wanted.has(id)) {
-          const previous = byOutcome.get(id);
-          byOutcome.set(
-            id,
-            previous === "failed" || outcome === "failed"
-              ? "failed"
-              : previous === "skipped" || outcome === "skipped"
-                ? "skipped"
-                : "passed",
-          );
-        }
+      const byOutcome = new Map<string, ITestResult>();
+      for (const result of report.tests) {
+        if (!wanted.has(result.id)) continue;
+        const previous = byOutcome.get(result.id);
+        const outcome =
+          previous?.outcome === "failed" || result.outcome === "failed"
+            ? "failed"
+            : previous?.outcome === "skipped" || result.outcome === "skipped"
+              ? "skipped"
+              : "passed";
+        byOutcome.set(result.id, {
+          id: result.id,
+          outcome,
+          durationMs: (previous?.durationMs ?? 0) + (result.durationMs ?? 0),
+          ...((result.diagnostic ?? previous?.diagnostic)
+            ? { diagnostic: result.diagnostic ?? previous?.diagnostic }
+            : {}),
+        });
       }
-      const results = [...byOutcome].map(([id, outcome]) => ({ id, outcome }));
+      const results = [...byOutcome.values()];
       const wasInterrupted =
         report.globalError ||
         report.status === "interrupted" ||
         report.status === "timedout" ||
         (report.status === "failed" && !results.some(({ outcome }) => outcome === "failed"));
-      return { results, wasInterrupted };
+      return {
+        results,
+        wasInterrupted,
+        canReusePartialPasses: signal?.aborted && report.status === "interrupted" && !report.globalError,
+      };
     },
   };
 }

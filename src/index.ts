@@ -39,6 +39,10 @@ export type {
   IAdapterPlan,
   IAdapterRun,
   IAdapterRunResult,
+  IAdapterRunOptions,
+  IRunnerInvocation,
+  IRunnerOptions,
+  IRunnerProcessResult,
   IDiscoveredTest,
   IPlannedTest,
   ITestAdapter,
@@ -50,10 +54,8 @@ export type { IBunAdapterOptions } from "./createBunAdapter";
 export { queryCoverage } from "./queryCoverage";
 export type { ICoverageQuery, ICoverageQueryOptions } from "./queryCoverage";
 export { createPlaywrightAdapter } from "./createPlaywrightAdapter";
+export type { IPlaywrightAdapterOptions, IPlaywrightTestIdentity } from "./createPlaywrightAdapter";
 export { createVitestAdapter } from "./createVitestAdapter";
-export type {
-  IConfiguredAdapterOptions as IPlaywrightAdapterOptions,
-  IConfiguredAdapterOptions as IVitestAdapterOptions,
-} from "./testAdapter";
+export type { IConfiguredAdapterOptions as IVitestAdapterOptions } from "./testAdapter";
 export { createStorybookAdapter } from "./createStorybookAdapter";
 export type { IStorybookAdapterOptions } from "./createStorybookAdapter";

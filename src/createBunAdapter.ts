@@ -1,11 +1,12 @@
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { runtimeDigest } from "./adapterProcess";
 import { DEFAULT_TEST_GLOBS } from "./constants";
 import { createModuleGraph } from "./createModuleGraph";
 import { createSourceReader } from "./createSourceReader";
 import { findTestFiles } from "./findTestFiles";
 import { isRecord, isStringList } from "./isRecord";
 import { runBunBatch } from "./runBunBatch";
-import type { IDiscoveredTest, ITestAdapter } from "./testAdapter";
+import type { IDiscoveredTest, IRunnerOptions, ITestAdapter } from "./testAdapter";
 
 const SHARED_INPUTS = [
   "package.json",
@@ -20,8 +21,11 @@ const SHARED_INPUTS = [
   ".env.test.local",
 ];
 
-export interface IBunAdapterOptions {
+export interface IBunAdapterOptions extends IRunnerOptions {
   root: string;
+  isolate?: boolean;
+  tests?: readonly string[];
+  testBoundaries?: (file: string) => readonly string[] | undefined;
   /** Additional setup, configuration, or generated files, including Git-ignored inputs. */
   sharedFiles?: readonly string[];
   /** Repository-relative Git-visible inputs for tests with dynamic dependencies. */
@@ -73,7 +77,7 @@ async function discoverBunTests(options: IBunAdapterOptions): Promise<IDiscovere
     throw new Error("Bun test.root must be inside the project.");
   }
   const ignored = config.pathIgnorePatterns.map((pattern) => new Bun.Glob(pattern));
-  const files = findTestFiles(testRoot, DEFAULT_TEST_GLOBS)
+  const files = findTestFiles(testRoot, options.tests ?? DEFAULT_TEST_GLOBS)
     .map((path) => relative(root, join(testRoot, path)))
     .filter((path) => !ignored.some((glob) => glob.match(path)));
   const reader = createSourceReader();
@@ -87,15 +91,16 @@ async function discoverBunTests(options: IBunAdapterOptions): Promise<IDiscovere
     return await Promise.all(
       files.map(async (id) => {
         const inputs = await graph.inputs(id);
+        const boundaries = options.testBoundaries?.(id) ?? options.boundaries;
         return {
           id,
+          file: id,
           files: [...inputs.modules, ...inputs.named, ...setupFiles],
-          boundaries: options.boundaries,
+          boundaries,
           runtimeKey: JSON.stringify(
             [...new Set([...inputs.packages, ...setup.flatMap(({ packages }) => packages)])].sort(),
           ),
-          hasUnresolvedInputs:
-            hasUnresolvedSetup || ((hasOpenSetup || inputs.open.length > 0) && !options.boundaries?.length),
+          hasUnresolvedInputs: hasUnresolvedSetup || ((hasOpenSetup || inputs.open.length > 0) && !boundaries?.length),
         };
       }),
     );
@@ -109,12 +114,24 @@ export function createBunAdapter(options: IBunAdapterOptions): ITestAdapter {
   return {
     key: "bun/1",
     get runtimeKey() {
-      const environment = Object.entries(process.env).sort(([left], [right]) => left.localeCompare(right));
-      const digest = Bun.SHA256.hash(JSON.stringify(environment), "hex");
-      return JSON.stringify([Bun.revision, process.platform, process.arch, digest]);
+      return JSON.stringify([
+        Bun.revision,
+        process.platform,
+        process.arch,
+        runtimeDigest(options.runtimeEnv),
+        options.runtimeIdentity,
+        options.isolate,
+      ]);
     },
     sharedFiles: [...SHARED_INPUTS, ...(options.sharedFiles ?? [])],
     discover: () => discoverBunTests(options),
-    run: (ids) => runBunBatch({ root, ids, args: ["--isolate", "--only-failures"] }),
+    run: (ids, signal) =>
+      runBunBatch({
+        root,
+        ids,
+        signal,
+        runner: options,
+        args: [...(options.isolate === false ? [] : ["--isolate"]), "--only-failures"],
+      }),
   };
 }

@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { renameSync } from "node:fs";
 import { join } from "node:path";
 import { planAdapterRun } from "../planAdapterRun";
 import { runAdapterTests } from "../runAdapterTests";
@@ -100,4 +101,32 @@ test("keeps uncertain inputs and inputs edited during the run eligible", async (
     { id: "a", reason: "no-pass" },
     { id: "b", reason: "unresolved-inputs" },
   ]);
+});
+
+test("limits batches and preserves a fully reported pass when a supervised round stops", async () => {
+  const fixture = createRunFixture();
+  fixture.adapter.run = async (ids) => ({
+    results: ids.map((id) => ({ id, outcome: "passed", durationMs: 42 })),
+    canReusePartialPasses: true,
+    wasInterrupted: true,
+  });
+  const partial = await runAdapterTests({
+    ...fixture,
+    selectBatch: (selected) => selected.slice(0, 1).map(({ id }) => id),
+  });
+  expect(partial).toMatchObject({ remaining: 1, exitCode: 2, wasInterrupted: true });
+  expect((await planAdapterRun(fixture)).selected.map(({ id }) => id)).toEqual(["b"]);
+
+  fixture.repo.write("a.ts", "new");
+  expect((await planAdapterRun(fixture)).selected[0]).toMatchObject({ id: "a", durationMs: 42 });
+  expect((await planAdapterRun({ ...fixture, includeTest: ({ id }) => id === "b" })).total).toBe(1);
+});
+
+test("uses the consumer's runtime inventory without relying on Git metadata", async () => {
+  const fixture = createRunFixture();
+  renameSync(join(fixture.root, ".git"), join(fixture.root, "saved-metadata"));
+  const options = { ...fixture, visibleFiles: async () => ["fixtures/old.json"] };
+  await runAdapterTests(options);
+  fixture.repo.remove("fixtures/old.json");
+  expect((await planAdapterRun(options)).selected).toEqual([{ id: "a", reason: "inputs-changed" }]);
 });

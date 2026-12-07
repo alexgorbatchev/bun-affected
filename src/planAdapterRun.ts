@@ -6,13 +6,28 @@ import type { IAdapterOptions, IAdapterPlan, IDiscoveredTest, IPlannedTest } fro
 
 type PassLookup = [adapter: string, id: string];
 
+interface IPassColumn {
+  name: string;
+}
+
+export function hasPassDuration(db: Database): boolean {
+  return db
+    .query<IPassColumn, never[]>("PRAGMA table_info(passes)")
+    .all()
+    .some(({ name }) => name === "duration_ms");
+}
+
 interface IPassRow {
   fingerprint: string;
   passed: number;
+  duration_ms?: number;
 }
 
 export interface ITestSnapshot {
   id: string;
+  file?: string;
+  title?: string;
+  name?: string;
   fingerprint: string;
   canReuse: boolean;
 }
@@ -52,15 +67,16 @@ function hasScope(test: IDiscoveredTest): boolean {
 export async function snapshotAdapterTests(options: IAdapterOptions): Promise<ITestSnapshot[]> {
   const { adapter, root } = options;
   const runtimeKey = adapter.runtimeKey;
-  const tests = await adapter.discover();
+  const tests = (await adapter.discover()).filter((test) => options.includeTest?.(test) ?? true);
   const ids = new Set(tests.map(({ id }) => id));
   if (ids.has("") || ids.size !== tests.length) {
     throw new Error("Adapter discovery must return unique, nonempty test IDs.");
   }
   const visible = tests.some(hasScope)
-    ? (await createGitRunner(root)(["ls-files", "-z", "--cached", "--others", "--exclude-standard"]))
-        .split("\0")
-        .filter(Boolean)
+    ? await (options.visibleFiles?.() ??
+        createGitRunner(root)(["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).then((output) =>
+          output.split("\0").filter(Boolean),
+        ))
     : [];
   const digests = new Map<string, Promise<string>>();
   const digest = (path: string): Promise<string> => {
@@ -73,13 +89,22 @@ export async function snapshotAdapterTests(options: IAdapterOptions): Promise<IT
     return reading;
   };
 
+  const matchedScopes = new Map<string, readonly string[]>();
+  const matchScope = (patterns: readonly string[]) => {
+    const key = JSON.stringify(patterns);
+    const previous = matchedScopes.get(key);
+    if (previous) return previous;
+    const globs = patterns.map((pattern) => new Bun.Glob(pattern));
+    const matched = visible.filter((path) => globs.some((glob) => glob.match(path)));
+    matchedScopes.set(key, matched);
+    return matched;
+  };
+
   return Promise.all(
     tests.map(async (test) => {
-      const scope = test.boundaries?.map((pattern) => new Bun.Glob(pattern)) ?? [];
+      const scope = test.boundaries?.length ? matchScope(test.boundaries) : [];
       const declared = new Set([...adapter.sharedFiles, ...test.files].map((path) => inputPath(root, path)));
-      const files = [
-        ...new Set([...declared, ...visible.filter((path) => scope.some((glob) => glob.match(path)))]),
-      ].sort();
+      const files = [...new Set([...declared, ...scope])].sort();
       const observed = await Promise.all(files.map(async (path) => ({ path, digest: await digest(path) })));
       const inputs = observed
         .filter(({ path, digest }) => digest !== "missing" || declared.has(path))
@@ -93,7 +118,14 @@ export async function snapshotAdapterTests(options: IAdapterOptions): Promise<IT
         ]),
         "hex",
       );
-      return { id: test.id, fingerprint, canReuse: test.files.length > 0 && !test.hasUnresolvedInputs };
+      return {
+        id: test.id,
+        file: test.file,
+        title: test.title,
+        name: test.name,
+        fingerprint,
+        canReuse: test.files.length > 0 && !test.hasUnresolvedInputs,
+      };
     }),
   );
 }
@@ -104,18 +136,30 @@ export function selectAdapterTests(options: IAdapterOptions, snapshots: readonly
   try {
     db?.run("PRAGMA busy_timeout = 5000");
     const hasTable = db?.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'passes'").get();
+    const hasDuration = db && hasPassDuration(db);
     const lookup = hasTable
-      ? db?.query<IPassRow, PassLookup>("SELECT fingerprint, passed FROM passes WHERE adapter = ? AND id = ?")
+      ? db?.query<IPassRow, PassLookup>(
+          `SELECT fingerprint, passed${hasDuration ? ", duration_ms" : ""} FROM passes WHERE adapter = ? AND id = ?`,
+        )
       : undefined;
     const selected: IPlannedTest[] = [];
     for (const snapshot of snapshots) {
       const previous = lookup?.get(options.adapter.key, snapshot.id);
+      const info = {
+        id: snapshot.id,
+        ...(snapshot.file ? { file: snapshot.file } : {}),
+        ...(snapshot.title ? { title: snapshot.title } : {}),
+        ...(snapshot.name ? { name: snapshot.name } : {}),
+        ...(previous?.duration_ms === undefined || previous.duration_ms === null
+          ? {}
+          : { durationMs: previous.duration_ms }),
+      };
       if (!snapshot.canReuse) {
-        selected.push({ id: snapshot.id, reason: "unresolved-inputs" });
+        selected.push({ ...info, reason: "unresolved-inputs" });
       } else if (!previous?.passed) {
-        selected.push({ id: snapshot.id, reason: "no-pass" });
+        selected.push({ ...info, reason: "no-pass" });
       } else if (previous.fingerprint !== snapshot.fingerprint) {
-        selected.push({ id: snapshot.id, reason: "inputs-changed" });
+        selected.push({ ...info, reason: "inputs-changed" });
       }
     }
     return selected;

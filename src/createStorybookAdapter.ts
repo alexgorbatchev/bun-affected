@@ -6,22 +6,24 @@ import { dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { API } from "typescript/async";
 import type { SourceFile } from "typescript/ast";
+import { runAdapterProcess, runtimeDigest } from "./adapterProcess";
 import { createModuleGraph } from "./createModuleGraph";
 import { createSourceReader } from "./createSourceReader";
 import { isRecord } from "./isRecord";
 import { isScript } from "./pathKinds";
 import { isQuietModule, sliceStorySource } from "./sliceStorySource";
-import type { IDiscoveredTest, ITestAdapter, ITestResult } from "./testAdapter";
+import type { IDiscoveredTest, IAdapterRun, IRunnerOptions, ITestAdapter, ITestResult } from "./testAdapter";
 
 const RUNNER = fileURLToPath(new URL("./storybookRunner.ts", import.meta.url));
 const EXTENSIONS = ["ts", "mts", "cts", "js", "mjs", "cjs", "tsx", "jsx"];
 
-export interface IStorybookAdapterOptions {
+export interface IStorybookAdapterOptions extends IRunnerOptions {
   root: string;
   /** URL of a running Storybook from the current checkout. */
-  url: string;
+  url: string | (() => Promise<string>);
   configDir?: string;
   timeout?: number;
+  tags?: { include?: readonly string[]; exclude?: readonly string[]; skip?: readonly string[] };
   workers?: number;
   isolation?: "story" | "component";
   sharedFiles?: readonly string[];
@@ -45,7 +47,17 @@ function localPath(root: string, path: string | undefined): string | undefined {
   return local && local !== ".." && !local.startsWith("../") ? local : undefined;
 }
 
-async function invoke<T>(runner: string, options: IStorybookAdapterOptions, ids?: readonly string[]): Promise<T> {
+async function runnerUrl(options: IStorybookAdapterOptions): Promise<string> {
+  return typeof options.url === "string" ? options.url : options.url();
+}
+
+async function invoke<T>(
+  runner: string,
+  url: string,
+  options: IStorybookAdapterOptions,
+  ids?: readonly string[],
+  signal?: AbortSignal,
+): Promise<T | undefined> {
   const directory = await mkdtemp(join(tmpdir(), "bun-affected-storybook-"));
   try {
     const input = join(directory, "options.json");
@@ -53,27 +65,28 @@ async function invoke<T>(runner: string, options: IStorybookAdapterOptions, ids?
     await Bun.write(
       input,
       JSON.stringify({
-        url: options.url.endsWith("/") ? options.url : `${options.url}/`,
+        url: url.endsWith("/") ? url : `${url}/`,
         configDir: options.configDir ?? ".storybook",
         timeout: options.timeout,
+        tags: options.tags,
         workers: options.workers,
         isolation: options.isolation,
         ids,
       }),
     );
-    const child = Bun.spawn([process.execPath, RUNNER, runner, input, output], {
-      cwd: options.root,
-      stdout: "pipe",
-      stderr: "pipe",
-      stdin: "ignore",
-    });
-    const [code, stderr, stdout] = await Promise.all([
-      child.exited,
-      new Response(child.stderr).text(),
-      new Response(child.stdout).text(),
-    ]);
-    if (code !== 0) {
-      throw new Error(stderr.trim() || stdout.trim() || `Storybook runner exited with code ${code}.`);
+    const { exitCode, stdout, stderr } = await runAdapterProcess(
+      options,
+      [process.execPath, RUNNER, runner, input, output],
+      {
+        phase: ids ? "run" : "discover",
+        cwd: options.root,
+        env: process.env,
+        signal,
+      },
+    );
+    if (exitCode !== 0) {
+      if (ids && signal?.aborted) return undefined;
+      throw new Error(stderr.trim() || stdout.trim() || `Storybook runner exited with code ${exitCode}.`);
     }
     return (await Bun.file(output).json()) as T;
   } finally {
@@ -85,6 +98,7 @@ async function discoverInputs(
   options: IStorybookAdapterOptions,
   stories: readonly IIndexedStory[],
   configFiles: readonly string[],
+  url: string,
 ): Promise<IDiscoveredTest[]> {
   const { root } = options;
   const reader = createSourceReader();
@@ -136,7 +150,7 @@ async function discoverInputs(
         return false;
       }
     };
-    const host = new URL(options.url).hostname;
+    const host = new URL(url).hostname;
     const local = ["127.0.0.1", "localhost", "[::1]"].includes(host);
     return await Promise.all(
       stories.map(async (story) => {
@@ -177,6 +191,9 @@ async function discoverInputs(
         const open = configOpen || !!specific?.open.length || !!forComponent?.open.length;
         return {
           id: story.id,
+          file: path,
+          title: story.title,
+          name: story.name,
           files: [...new Set(files)],
           boundaries: options.boundaries,
           runtimeKey: JSON.stringify([
@@ -226,28 +243,31 @@ export function createStorybookAdapter(options: IStorybookAdapterOptions): ITest
     key: "storybook/1",
     sharedFiles,
     get runtimeKey() {
-      const environment = Object.entries(process.env).sort(([left], [right]) => left.localeCompare(right));
       return JSON.stringify([
         Bun.revision,
         process.platform,
         process.arch,
-        options.url,
+        options.runtimeIdentity ?? (typeof options.url === "string" ? options.url : null),
+        options.tags,
         configDir,
         options.timeout,
         options.workers,
         options.isolation,
         runnerVersion,
-        Bun.SHA256.hash(JSON.stringify(environment), "hex"),
+        runtimeDigest(options.runtimeEnv),
       ]);
     },
     async discover() {
-      const stories = await invoke<IIndexedStory[]>(runner, settings);
-      return discoverInputs(settings, stories, configFiles);
+      const url = await runnerUrl(settings);
+      const stories = await invoke<IIndexedStory[]>(runner, url, settings);
+      if (!stories) throw new Error("Storybook discovery did not report.");
+      return discoverInputs(settings, stories, configFiles, url);
     },
-    async run(ids) {
+    async run(ids, signal): Promise<IAdapterRun> {
       if (!ids.length) return { results: [] };
       const wanted = new Set(ids);
-      const results = await invoke<ITestResult[]>(runner, settings, [...wanted]);
+      const results = await invoke<ITestResult[]>(runner, await runnerUrl(settings), settings, [...wanted], signal);
+      if (!results) return { results: [], wasInterrupted: true };
       const confirmed = results.filter(({ id }) => wanted.has(id));
       return { results: confirmed, wasInterrupted: confirmed.length !== results.length };
     },

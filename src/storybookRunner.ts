@@ -7,17 +7,24 @@ interface IRunnerInput {
   timeout?: number;
   workers?: number;
   ids?: string[];
+  tags?: IRunnerConfig["tags"];
   isolation?: "story" | "component";
 }
 
 interface IRunnerConfig {
   tags?: { include?: string[]; exclude?: string[]; skip?: string[] };
+  preVisit?: (...args: unknown[]) => unknown;
+  postVisit?: (...args: unknown[]) => unknown;
+  preRender?: (...args: unknown[]) => unknown;
+  postRender?: (...args: unknown[]) => unknown;
+  errorMessageFormatter?: (error: string) => string;
   getHttpHeaders?: (url: string) => Promise<Record<string, string>>;
 }
 
 interface IStoryResult {
   story: { id: string };
   error?: string;
+  duration?: number;
 }
 
 interface IRunner {
@@ -32,9 +39,9 @@ if (!runner || !argsFile || !reportFile) {
 const args = (await Bun.file(argsFile).json()) as IRunnerInput;
 const { getTestRunnerConfig, runStories } = (await import(pathToFileURL(runner).href)) as IRunner;
 const config = await getTestRunnerConfig(args.configDir);
-const includeTags = config.tags?.include;
-const excludeTags = config.tags?.exclude;
-const skipTags = config.tags?.skip;
+const includeTags = args.tags?.include ?? config.tags?.include;
+const excludeTags = args.tags?.exclude ?? config.tags?.exclude;
+const skipTags = args.tags?.skip ?? config.tags?.skip;
 
 const base = new URL(args.url);
 const index = new URL("index.json", base);
@@ -62,6 +69,9 @@ if (args.ids) {
       return Response.json({ ...data, entries: Object.fromEntries(entries) });
     },
   });
+  const started = new Set<string>();
+  const observed = new Set<string>();
+  const caught = new Set<string>();
   const results = await runStories({
     ...config,
     url: args.url,
@@ -71,12 +81,29 @@ if (args.ids) {
     includeTags,
     excludeTags,
     skipTags,
+    async preVisit(page: unknown, story: IStoryResult["story"]) {
+      await (config.preVisit ?? config.preRender)?.(page, story);
+      started.add(story.id);
+    },
+    async postVisit(page: unknown, story: IStoryResult["story"]) {
+      observed.add(story.id);
+      await (config.postVisit ?? config.postRender)?.(page, story);
+    },
+    errorMessageFormatter(error: string) {
+      const output = config.errorMessageFormatter?.(error) ?? error;
+      if (error.startsWith("evaluate: Error: ")) caught.add(output);
+      return output;
+    },
   });
   await Bun.write(
     reportFile,
     JSON.stringify(
-      results.map(({ story, error }) => ({
+      results.map(({ story, error, duration }) => ({
         id: story.id,
+        durationMs: duration,
+        diagnostic: error,
+        isInfrastructureFailure:
+          error === undefined ? undefined : !started.has(story.id) || observed.has(story.id) || !caught.has(error),
         outcome: error === undefined ? "passed" : "failed",
       })),
     ),

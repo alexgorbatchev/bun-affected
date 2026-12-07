@@ -47,6 +47,14 @@ try {
       return [
         {
           id,
+          durationMs: module.diagnostic().duration,
+          diagnostic:
+            state === "failed"
+              ? module
+                  .errors()
+                  .map(({ message }) => message)
+                  .join("\n") || undefined
+              : undefined,
           outcome:
             state === "failed"
               ? "failed"
@@ -56,7 +64,8 @@ try {
         },
       ];
     });
-    wasInterrupted = result.unhandledErrors.length > 0 || selected.length !== wanted.size;
+    wasInterrupted = result.unhandledErrors.length > 0 || results.length !== wanted.size;
+    if (wasInterrupted || results.some(({ outcome }) => outcome !== "passed")) process.exitCode = 1;
   }
   await writeFile(reportFile, JSON.stringify({ files, results, wasInterrupted }));
 } finally {

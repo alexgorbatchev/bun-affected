@@ -1,4 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
+import { closeSync, openSync } from "node:fs";
+import { join } from "node:path";
+import { runBunBatch } from "../runBunBatch";
 import { createBunAdapter } from "../createBunAdapter";
 import { planAdapterRun } from "../planAdapterRun";
 import { runAdapterTests } from "../runAdapterTests";
@@ -30,7 +33,9 @@ test("uses an ordinary Bun batch and invalidates only consumers of changed files
   });
   expect((await planAdapterRun(options)).selected).toEqual([]);
   repo.write("value.ts", "export const value = -1;");
-  expect((await planAdapterRun(options)).selected).toEqual([{ id: "tests/a&b.test.ts", reason: "inputs-changed" }]);
+  expect((await planAdapterRun(options)).selected).toMatchObject([
+    { id: "tests/a&b.test.ts", file: "tests/a&b.test.ts", reason: "inputs-changed", durationMs: expect.any(Number) },
+  ]);
   expect(await runAdapterTests(options)).toMatchObject({
     exitCode: 1,
     results: [{ id: "tests/a&b.test.ts", outcome: "failed" }],
@@ -40,4 +45,58 @@ test("uses an ordinary Bun batch and invalidates only consumers of changed files
     "tests/a&b.test.ts",
     "tests/nested/a&b.test.ts",
   ]);
+});
+
+test("uses explicit test globs, runtime environment and a per-file boundary for open inputs", async () => {
+  const repo = createFixtureRepo({
+    "bunfig.toml": '[test]\npreload = ["./setup.ts"]\n',
+    "setup.ts": "void 0;",
+    "inputs/selected.json": "{}",
+    "inputs/other.json": "{}",
+    "tests/main.test.ts": [
+      'import { test } from "bun:test";',
+      'const directory = process.env["AFFECTED_FIXTURES"] || "inputs";',
+      'test("fixtures", async () => { await Bun.file(directory + "/selected.json").json(); });',
+    ].join("\n"),
+    "tests/other.test.ts": "throw new Error('excluded by suite glob');",
+  });
+  const { root } = repo;
+  const options = {
+    root,
+    adapter: createBunAdapter({
+      root,
+      tests: ["tests/main.test.ts"],
+      runtimeEnv: ["AFFECTED_FIXTURES"],
+      testBoundaries: () => ["inputs/selected.json"],
+      isolate: false,
+    }),
+  };
+  expect(await runAdapterTests(options)).toMatchObject({ exitCode: 0, total: 1 });
+  repo.write("inputs/other.json", '{"changed":true}');
+  expect((await planAdapterRun(options)).selected).toEqual([]);
+
+  repo.write("inputs/selected.json", "invalid JSON");
+  expect(await runAdapterTests(options)).toMatchObject({
+    exitCode: 1,
+    wasInterrupted: true,
+    diagnostic: expect.stringContaining("SyntaxError"),
+  });
+});
+
+test("disallows a Bun test root outside the project", async () => {
+  const repo = createFixtureRepo({ "bunfig.toml": '[test]\nroot = "../outside"\n' });
+  const adapter = createBunAdapter({ root: repo.root });
+  await expect(adapter.discover()).rejects.toThrow("Bun test.root must be inside the project");
+});
+
+test("reports a legacy Bun batch through the caller's output file", async () => {
+  const repo = createFixtureRepo({
+    "suite.test.ts": 'import { test } from "bun:test"; test("works", () => {});',
+  });
+  const output = openSync(join(repo.root, "runner.log"), "w");
+  expect(await runBunBatch({ root: repo.root, ids: ["suite.test.ts"], args: [], output })).toEqual({
+    results: [{ id: "suite.test.ts", outcome: "passed" }],
+    wasInterrupted: false,
+  });
+  closeSync(output);
 });

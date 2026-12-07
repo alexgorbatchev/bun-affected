@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { createVitestAdapter } from "../createVitestAdapter";
 import { planAdapterRun } from "../planAdapterRun";
 import { runAdapterTests } from "../runAdapterTests";
+import type { IRunnerInvocation, IRunnerProcessResult } from "../testAdapter";
 import { createFixtureRepo, removeFixtureRepos } from "./helpers";
 
 afterEach(removeFixtureRepos);
@@ -32,7 +33,23 @@ test("batches exact Vitest project files and tracks shared setup and leaf edits"
   });
   symlinkSync(join(import.meta.dir, "../../node_modules"), join(repo.root, "node_modules"), "dir");
   const root = repo.root;
-  const adapter = createVitestAdapter({ root });
+  const runs: IRunnerProcessResult[] = [];
+  const records: Record<IRunnerInvocation["phase"], IRunnerProcessResult[]> = { discover: [], run: runs };
+  const adapter = createVitestAdapter({
+    root,
+    runtime: "bun",
+    async runCommand(command, { cwd, env, phase }) {
+      const child = Bun.spawn([...command], { cwd, env, stdout: "pipe", stderr: "pipe" });
+      const [exitCode, stdout, stderr] = await Promise.all([
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      const result = { exitCode, stdout, stderr };
+      records[phase].push(result);
+      return result;
+    },
+  });
   const options = { root, adapter };
 
   const initial = await runAdapterTests(options);
@@ -44,10 +61,13 @@ test("batches exact Vitest project files and tracks shared setup and leaf edits"
   const aFirst = '["first","tests/a.test.ts","forks"]';
   const aSecond = '["second","tests/a.test.ts","forks"]';
   expect((await planAdapterRun(options)).selected.map(({ id }) => id).sort()).toEqual([aFirst, aSecond]);
-  expect(await adapter.run([aFirst])).toEqual({
+  expect(await adapter.run([aFirst])).toMatchObject({
     results: [{ id: aFirst, outcome: "failed" }],
     wasInterrupted: false,
   });
+
+  expect(runs.map(({ exitCode }) => exitCode)).toEqual([0, 1]);
+  expect(runs[1]?.stderr).toContain("tests/a.test.ts");
 
   repo.write("shared.ts", "export const marker = 2;");
   expect((await planAdapterRun(options)).selected).toHaveLength(4);
