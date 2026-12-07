@@ -50,37 +50,23 @@ bun add -d github:alexgorbatchev/bun-affected#<commit>
 bunx bun-affected map build
 
 # List the test files the current change affects
-bunx bun-affected list
+bunx bun-affected list --ids
 
 # Run only those test files
 bunx bun-affected run -- --timeout 30000
+
+# Retrieve the last run's exact outcomes or full runner log
+bunx bun-affected details
+bunx bun-affected details --logs
 ```
 
-Sample Output:
+A successful run prints one line.
 
-```
-2 of 120 test files, base origin/main@9e1b4c2, map 0f3a9c5, 0 by imports
-tests/parse.test.ts
-tests/format.test.ts
+```text
+selected 2/120; passed 2; failed 0; remaining 0
 ```
 
-The first line gives the count, the base, the map and how many were judged by imports. `list --why` adds up to three reasons to each file, on its line, and `list --json` prints everything for programs (never the default):
-
-```json
-{
-  "mode": "hot",
-  "base": "origin/main",
-  "comparedWith": "0f3a9c52d1e84b7a66c0e5d2b8a4f1937c6d0e2b",
-  "map": { "revision": "0f3a9c52d1e84b7a66c0e5d2b8a4f1937c6d0e2b", "builtAt": "2026-12-02T05:58:00.000Z" },
-  "changed": ["src/format.ts"],
-  "total": 120,
-  "selected": 1,
-  "everything": [],
-  "deleted": [],
-  "fallbacks": [],
-  "files": [{ "file": "tests/format.test.ts", "reasons": ["src/format.ts:12-18"] }]
-}
-```
+`list --why` adds reasons to each file. `list --json` emits the full selection as compact, versioned JSON.
 
 # Comparison With `bun test --changed`
 
@@ -148,13 +134,16 @@ An `everything` rule has these keys:
 | Flag | Short | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `--base <ref>` | | configured base | Ref a change is compared with. |
+| `--ids` | | `false` | Print the selected file IDs. |
 | `--why` | | `false` | Add up to three reasons to each file, on its line. |
 | `--json` | | `false` | Print JSON for programs: every file with its reasons, the map used and the fallbacks. |
 | `--mode <hot\|imports>` | | `hot` | `hot` judges by lines when a map exists. `imports` follows imports only. |
 
 `bun-affected run [--base <ref>] [--mode <hot|imports>] [-- <bun test args>]`
 
-Takes the same `--base` and `--mode` as `list`. Everything after `--` goes to `bun test` before the selected files. When no test file is selected, it prints `No test file is affected by this change; nothing to run.` and exits 0.
+Takes the same `--base` and `--mode` as `list`. Arguments after `--` go to `bun test` before the selected files. The summary counts files. Exit code `0` means completion or no work, `1` means a failure, and `2` means incomplete work without a reported failure.
+
+`bun-affected details [id] [--logs]` reads the saved run without executing tests. It defaults to the latest finished invocation. The JSON report includes the run ID, selection reasons, and individual outcomes. Use `--logs` for the original runner output. Reports and logs are stored in Git's checkout metadata directory under `bun-affected/runs`.
 
 # Library
 

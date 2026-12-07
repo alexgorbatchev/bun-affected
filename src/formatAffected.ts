@@ -31,9 +31,10 @@ export function formatFiles(result: IAffectedResult, withReasons: boolean): stri
 }
 
 /** The selection as JSON: every file with the reason it was chosen, the map used and the paths left to the import graph. */
-export function toJson(result: IAffectedResult): string {
+export function toJson(result: IAffectedResult, isCompact = false): string {
   return JSON.stringify(
     {
+      ...(isCompact ? { version: 1 } : {}),
       mode: result.mode,
       base: result.base,
       baseCommit: result.baseCommit,
@@ -51,6 +52,6 @@ export function toJson(result: IAffectedResult): string {
       })),
     },
     null,
-    2,
+    isCompact ? undefined : 2,
   );
 }

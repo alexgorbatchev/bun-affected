@@ -3,10 +3,11 @@ import { availableParallelism } from "node:os";
 import yargs from "yargs";
 import { hideBin } from "yargs/helpers";
 import { buildStoredMap } from "./buildStoredMap";
-import { describeAffected, formatFiles, toJson } from "./formatAffected";
+import { formatFiles, toJson } from "./formatAffected";
 import { loadConfig } from "./loadConfig";
-import { runAffected } from "./runAffected";
+import { readRunEvidence, runWithEvidence } from "./runWithEvidence";
 import { selectAffected, type SelectionMode } from "./selectAffected";
+import type { IAffectedResult } from "./types";
 
 const MODES: readonly SelectionMode[] = ["hot", "imports"];
 
@@ -34,6 +35,7 @@ interface IListArgs {
   base?: string;
   json?: boolean;
   why?: boolean;
+  ids?: boolean;
   mode?: string;
 }
 
@@ -49,33 +51,58 @@ interface IMapBuildArgs {
   json?: boolean;
 }
 
+function selectionCount(result: IAffectedResult): string {
+  return `selected ${result.files.length}/${result.total}`;
+}
+
+function fallbackSummary(result: IAffectedResult): string {
+  if (result.everything.length) {
+    return "; suite fallback";
+  }
+  if (result.fallbacks.length) {
+    return result.map ? "; import fallback" : "; no coverage map";
+  }
+  return "";
+}
+
 async function listCommand(args: IListArgs): Promise<void> {
   const root = process.cwd();
   const result = await selectAffected({ root, base: args.base, mode: modeOf(args.mode) });
   if (args.json) {
-    console.log(toJson(result));
+    console.log(toJson(result, true));
     return;
   }
-  console.log(describeAffected(result));
-  for (const line of formatFiles(result, args.why === true)) {
-    console.log(line);
+  const fallback = fallbackSummary(result);
+  console.log(`${selectionCount(result)}${fallback}${fallback && !args.why ? "; bun-affected list --why" : ""}`);
+  if (args.ids || args.why) {
+    for (const line of formatFiles(result, args.why === true)) {
+      console.log(line);
+    }
   }
 }
 
 async function runCommand(args: IRunArgs): Promise<void> {
   const root = process.cwd();
-  const { exitCode } = await runAffected({
-    root,
-    base: args.base,
-    mode: modeOf(args.mode),
-    testArgs: args.testArgs,
-    onSelected: (selected) => console.log(describeAffected(selected)),
-  });
-  if (exitCode === undefined) {
-    console.log("No test file is affected by this change; nothing to run.");
+  const selection = await selectAffected({ root, base: args.base, mode: modeOf(args.mode) });
+  const run = await runWithEvidence(root, selection, args.testArgs);
+  const summary = selectionCount(selection);
+  const fallback = fallbackSummary(selection);
+  if (!selection.files.length) {
+    console.log(`${summary}; no work${fallback}${fallback ? "\nbun-affected details" : ""}`);
     return;
   }
-  process.exitCode = exitCode;
+  const failures = run.results.filter(({ outcome }) => outcome === "failed");
+  const shown = failures.slice(0, 2).map(({ id }) => {
+    const display = id.replaceAll(/[^\x20-\x7e]/gu, "?");
+    return display.length > 40 ? `${display.slice(0, 37)}...` : display;
+  });
+  const omitted = failures.length - shown.length;
+  const failureDetail = shown.length ? ` (${shown.join(", ")}${omitted ? `, +${omitted}` : ""})` : "";
+  const details = run.exitCode || fallback ? "\nbun-affected details" : "";
+  console.log(
+    `${summary}; passed ${run.passed}; failed ${run.failed}${failureDetail}; remaining ${run.remaining}${fallback}${details}`,
+  );
+  process.exitCode = run.exitCode;
 }
 
 async function mapBuildCommand(args: IMapBuildArgs): Promise<void> {
@@ -86,12 +113,6 @@ async function mapBuildCommand(args: IMapBuildArgs): Promise<void> {
     config,
     commit: args.commit,
     jobs: args.jobs ?? availableParallelism(),
-    done: (ended, of, file, outcome) => {
-      if (outcome !== "ran" || ended % 50 === 0 || ended === of) {
-        const note = outcome === "ran" ? "" : `; ${file} ${outcome} and is left to the import graph`;
-        console.error(`bun-affected: map, ${ended} of ${of} test files${note}`);
-      }
-    },
   });
   const sources = Object.keys(built.map.sources).length;
   if (args.json) {
@@ -112,7 +133,7 @@ async function mapBuildCommand(args: IMapBuildArgs): Promise<void> {
     return;
   }
   console.log(
-    `map ${built.revision.slice(0, 7)}: ${built.map.tests.length} test files, ${sources} sources, ${built.failed.length} failed, ${built.unsteady.length} unsteady, kept ${built.path}`,
+    `map ${built.revision.slice(0, 7)}: ${built.map.tests.length} test files, ${sources} sources, ${built.failed.length} failed, ${built.unsteady.length} unsteady`,
   );
 }
 
@@ -150,10 +171,11 @@ await yargs(hideBin(process.argv))
   )
   .command(
     "list",
-    "Print a summary line and the test files a change affects",
+    "Summarize the test files a change affects",
     (list) =>
       list
         .option("base", baseOption)
+        .option("ids", { type: "boolean", describe: "Show the selected file IDs" })
         .option("why", { type: "boolean", describe: "Add up to three reasons to each file, on its line" })
         .option("json", {
           type: "boolean",
@@ -165,6 +187,7 @@ await yargs(hideBin(process.argv))
         base: textOf(args.base),
         json: args.json === true,
         why: args.why === true,
+        ids: args.ids === true,
         mode: textOf(args.mode),
       }),
   )
@@ -178,6 +201,21 @@ await yargs(hideBin(process.argv))
         mode: textOf(args.mode),
         testArgs: passThrough(args["--"]),
       }),
+  )
+  .command(
+    "details [id]",
+    "Show exact selection and outcomes from a saved run",
+    (details) =>
+      details
+        .positional("id", { type: "string" })
+        .option("logs", { type: "boolean", describe: "Print the full runner log" }),
+    async (args) => {
+      const file = await readRunEvidence(process.cwd(), textOf(args.id), args.logs ? "runner.log" : "result.json");
+      await Bun.write(Bun.stdout, file);
+      if (!args.logs) {
+        console.log();
+      }
+    },
   )
   .demandCommand(1)
   .strict()
