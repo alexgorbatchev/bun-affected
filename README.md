@@ -184,6 +184,8 @@ An adapter discovers stable IDs and their project-relative input files, declares
 
 Passing results are reusable across commits and rebases when the input contents and runtime match. Keep the default `.cache/bun-affected/passes.sqlite` state file out of Git. The run result uses exit code `0` for completion, `1` for a reported failure, and `2` for incomplete work.
 
+See the [browser adoption report](docs/browser-adoption.md) for setup and measured runs in Engine UI and Floor Plan AI.
+
 # Map Freshness
 
 A map never has to be current for a selection to be sound, because a change is read against the commit the map was built from. An older map selects more files. Rebuild it when selections grow on changes that have nothing to do with yours: on a schedule, or in CI after the main branch is green.
