@@ -5,6 +5,7 @@ import { hideBin } from "yargs/helpers";
 import { buildStoredMap } from "./buildStoredMap";
 import { formatFiles, toJson } from "./formatAffected";
 import { loadConfig } from "./loadConfig";
+import { queryCoverage } from "./queryCoverage";
 import { readRunEvidence, runWithEvidence } from "./runWithEvidence";
 import { selectAffected, type SelectionMode } from "./selectAffected";
 import type { IAffectedResult } from "./types";
@@ -49,6 +50,60 @@ interface IMapBuildArgs {
   commit?: string;
   jobs?: number;
   json?: boolean;
+}
+
+interface ICoverageArgs {
+  file?: string;
+  symbol?: string;
+  diff?: string;
+  lcov?: string;
+  revision?: string;
+  json?: boolean;
+}
+
+async function coverageCommand({ file, symbol, diff, lcov, revision, json }: ICoverageArgs): Promise<void> {
+  if ((file === undefined) === (diff === undefined) || (symbol && !file)) {
+    throw new Error("Choose a file, optionally with --symbol, or use --diff <base>.");
+  }
+  const result = await queryCoverage({
+    root: process.cwd(),
+    target: file === undefined ? { diff: diff ?? "HEAD" } : { file, symbol },
+    lcov,
+    revision,
+  });
+  if (json) {
+    console.log(JSON.stringify(result));
+    return;
+  }
+  let observed = 0;
+  let stale = 0;
+  let unobserved = 0;
+  let unverified = 0;
+  let lines = 0;
+  let branches = 0;
+  let functions = 0;
+  const available = new Set<string>();
+  for (const entry of result.files) {
+    observed += Number(entry.state === "observed");
+    stale += Number(entry.state === "stale");
+    unobserved += Number(entry.state === "unobserved");
+    unverified += Number(entry.state === "unverified");
+    lines += entry.lines.length;
+    branches += entry.branches.length;
+    functions += entry.functions.length;
+    entry.available.forEach((kind) => available.add(kind));
+  }
+  const counts = [
+    available.has("line") ? `${lines} ${lines === 1 ? "line" : "lines"}` : "",
+    available.has("branch") ? `${branches} ${branches === 1 ? "branch" : "branches"}` : "",
+    available.has("function") ? `${functions} ${functions === 1 ? "function" : "functions"}` : "",
+  ].filter(Boolean);
+  const gaps = counts.length ? `\nUncovered: ${counts.join(", ")}` : "";
+  const detail = observed || result.needsFreshCoverage ? "\nUse --json for details." : "";
+  const action = result.needsFreshCoverage ? "\nFresh coverage or a verified revision is needed." : "";
+  console.log(
+    `Coverage files: ${observed} observed, ${stale} stale, ${unobserved} unobserved, ${unverified} unverified${gaps}${action}${detail}`,
+  );
 }
 
 function selectionCount(result: IAffectedResult): string {
@@ -168,6 +223,36 @@ await yargs(hideBin(process.argv))
         (args) => mapBuildCommand({ commit: textOf(args.commit), jobs: numberOf(args.jobs), json: args.json === true }),
       )
       .demandCommand(1),
+  )
+  .command(
+    "coverage [file]",
+    "Inspect gaps in saved coverage without running tests",
+    (coverage) =>
+      coverage
+        .positional("file", { type: "string", describe: "Project-relative source path" })
+        .option("symbol", {
+          type: "string",
+          describe: "Limit the query to a named JavaScript or TypeScript declaration",
+        })
+        .option("diff", {
+          type: "string",
+          describe: "Inspect the current lines changed since the merge base of this ref",
+        })
+        .option("lcov", { type: "string", describe: "Read an LCOV report in place of a saved Bun coverage map" })
+        .option("revision", { type: "string", describe: "Commit recorded by the report or saved Bun map" })
+        .option("json", {
+          type: "boolean",
+          describe: "Show locations, source status and any recorded test attribution",
+        }),
+    (args) =>
+      coverageCommand({
+        file: textOf(args.file),
+        symbol: textOf(args.symbol),
+        diff: textOf(args.diff),
+        lcov: textOf(args.lcov),
+        revision: textOf(args.revision),
+        json: args.json === true,
+      }),
   )
   .command(
     "list",

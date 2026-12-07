@@ -145,6 +145,16 @@ Takes the same `--base` and `--mode` as `list`. Arguments after `--` go to `bun 
 
 `bun-affected details [id] [--logs]` reads the saved run without executing tests. It defaults to the latest finished invocation. The JSON report includes the run ID, selection reasons, and individual outcomes. Use `--logs` for the original runner output. Reports and logs are stored in Git's checkout metadata directory under `bun-affected/runs`.
 
+## Inspecting existing coverage
+
+Use `bun-affected coverage src/view.ts` to inspect the nearest saved Bun coverage map. Pass `--symbol render` to limit the query to a named JavaScript or TypeScript declaration, or use `bun-affected coverage --diff origin/main` to inspect the current lines added or modified since the merge base.
+
+Pass `--lcov coverage/lcov.info --revision <commit>` to read a standard LCOV report. Use the commit of the clean checkout that produced the report. For a saved Bun map, `--revision` selects a particular map. In both cases, a source is current when its contents match the recorded source, including after landing or rebasing.
+
+The default output counts gaps and sources by coverage status. Add `--json` for source status, uncovered lines, branch and function records where available, and test attribution where the artifact contains it. A missing file record or an empty query range is unobserved. A source that differs from the recorded version is stale. LCOV without a revision is unverified.
+
+Queries only read artifacts. To refresh a Bun map, run `bun-affected map build` from a clean checkout. To refresh LCOV, run the project's ordinary coverage command and retain the revision it covered. Use `queryCoverage` for the same operation from TypeScript.
+
 # Library
 
 The same operations are exported for runners that ship the list to another machine.

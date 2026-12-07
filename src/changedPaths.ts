@@ -1,4 +1,4 @@
-import { outputLines, type GitRunner } from "./git";
+import { type GitRunner } from "./git";
 import { NoMergeBaseError } from "./NoMergeBaseError";
 import type { IChangedPaths } from "./types";
 
@@ -12,7 +12,7 @@ export async function changedPaths(git: GitRunner, base: string): Promise<IChang
     throw new NoMergeBaseError(base, error.message);
   });
   const commit = mergeBase.trim();
-  const differ = outputLines(await git(["diff", "--name-only", "--no-renames", commit]));
-  const untracked = outputLines(await git(["ls-files", "--others", "--exclude-standard"]));
+  const differ = (await git(["diff", "--name-only", "--no-renames", "-z", commit])).split("\0").filter(Boolean);
+  const untracked = (await git(["ls-files", "--others", "--exclude-standard", "-z"])).split("\0").filter(Boolean);
   return { base, commit, paths: [...new Set([...differ, ...untracked])].sort() };
 }
