@@ -28,7 +28,11 @@ try {
   let results;
   let wasInterrupted;
   if (args.ids) {
-    await vitest.init();
+    if (typeof vitest.standalone === "function") {
+      await vitest.standalone();
+    } else {
+      await vitest.init();
+    }
     const wanted = new Set(args.ids);
     const selected = specs.filter(({ project, moduleId, pool }) => wanted.has(idOf(project, moduleId, pool)));
     const result = await vitest.runTestSpecifications(selected);

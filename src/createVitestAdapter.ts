@@ -70,7 +70,11 @@ async function invoke(
       new Response(child.stderr).text(),
     ]);
     if (!(await report.exists())) {
-      throw new Error(stderr.trim() || stdout.trim() || `Vitest exited with code ${code} before reporting results.`);
+      const status = child.signalCode ?? `code ${code}`;
+      const diagnostic = stderr.trim() || stdout.trim();
+      throw new Error(
+        [`Vitest exited with ${status} before reporting results.`, diagnostic].filter(Boolean).join("\n"),
+      );
     }
     return (await report.json()) as IVitestReport;
   } finally {
