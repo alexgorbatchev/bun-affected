@@ -55,3 +55,5 @@ export type {
   IConfiguredAdapterOptions as IPlaywrightAdapterOptions,
   IConfiguredAdapterOptions as IVitestAdapterOptions,
 } from "./testAdapter";
+export { createStorybookAdapter } from "./createStorybookAdapter";
+export type { IStorybookAdapterOptions } from "./createStorybookAdapter";
