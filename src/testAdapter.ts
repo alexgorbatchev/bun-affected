@@ -57,3 +57,15 @@ export interface IAdapterRunResult extends IAdapterPlan {
   remaining: number;
   exitCode: 0 | 1 | 2;
 }
+
+export interface IConfiguredAdapterOptions {
+  root: string;
+  /** Use an explicit config path instead of the runner's normal config discovery. */
+  config?: string;
+  /** Extra setup or generated inputs shared by all projects. */
+  sharedFiles?: readonly string[];
+  /** Git-visible runtime inputs beyond the module graph. */
+  boundaries?: readonly string[];
+  /** Additional runtime scope by resolved runner project name. */
+  projectBoundaries?: Readonly<Record<string, readonly string[]>>;
+}

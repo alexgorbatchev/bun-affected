@@ -50,4 +50,8 @@ export type { IBunAdapterOptions } from "./createBunAdapter";
 export { queryCoverage } from "./queryCoverage";
 export type { ICoverageQuery, ICoverageQueryOptions } from "./queryCoverage";
 export { createPlaywrightAdapter } from "./createPlaywrightAdapter";
-export type { IPlaywrightAdapterOptions } from "./createPlaywrightAdapter";
+export { createVitestAdapter } from "./createVitestAdapter";
+export type {
+  IConfiguredAdapterOptions as IPlaywrightAdapterOptions,
+  IConfiguredAdapterOptions as IVitestAdapterOptions,
+} from "./testAdapter";

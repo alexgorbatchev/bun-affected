@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createModuleGraph } from "./createModuleGraph";
 import { createSourceReader } from "./createSourceReader";
 import { isRecord } from "./isRecord";
-import type { IDiscoveredTest, ITestAdapter, ITestResult } from "./testAdapter";
+import type { IConfiguredAdapterOptions, IDiscoveredTest, ITestAdapter, ITestResult } from "./testAdapter";
 
 const REPORTER = fileURLToPath(new URL("./playwrightReporter.cjs", import.meta.url));
 const CONFIGS = ["js", "cjs", "mjs", "ts", "cts", "mts"].map((extension) => `playwright.config.${extension}`);
@@ -24,18 +24,6 @@ const COMMON_INPUTS = [
   ".env.local",
   ".env.test.local",
 ];
-
-export interface IPlaywrightAdapterOptions {
-  root: string;
-  /** Use the project's normal Playwright config. Defaults to Playwright's config discovery. */
-  config?: string;
-  /** Extra setup or generated inputs shared by all projects. */
-  sharedFiles?: readonly string[];
-  /** Git-visible runtime scope, for example application code served by webServer. */
-  boundaries?: readonly string[];
-  /** Additional runtime scope by Playwright project name. */
-  projectBoundaries?: Readonly<Record<string, readonly string[]>>;
-}
 
 interface IPlaywrightTest extends ITestResult {
   file: string;
@@ -126,7 +114,7 @@ async function invoke(
 
 async function discoverInputs(
   root: string,
-  options: IPlaywrightAdapterOptions,
+  options: IConfiguredAdapterOptions,
   report: IPlaywrightReport,
 ): Promise<IDiscoveredTest[]> {
   const reader = createSourceReader();
@@ -190,7 +178,7 @@ async function discoverInputs(
   }
 }
 
-export function createPlaywrightAdapter(options: IPlaywrightAdapterOptions): ITestAdapter {
+export function createPlaywrightAdapter(options: IConfiguredAdapterOptions): ITestAdapter {
   const root = resolve(options.root);
   const node = Bun.which("node");
   if (!node) {
