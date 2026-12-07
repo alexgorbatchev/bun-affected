@@ -169,6 +169,14 @@ console.log(result.files.map(({ file }) => file));
 
 `selectAffected` returns the selected files with their reasons, the map used, the paths and test files left to the import graph, and the commit the change was compared with. `buildStoredMap` builds and keeps a map. `runAffected` selects and runs `bun test`.
 
+## Runner adapters
+
+Use `planAdapterRun({ root, adapter })` to preview the tests that need to run. Use `runAdapterTests({ root, adapter })` to execute the selected IDs in one batch and record passing results. These APIs work independently of coverage maps.
+
+An adapter discovers stable IDs and their project-relative input files, declares shared configuration and runtime inputs, and reports individual outcomes from its run. Git-visible glob boundaries include tracked files and nonignored additions. If dependencies extend beyond these declarations, mark the affected tests as unresolved so every run selects them.
+
+Passing results are reusable across commits and rebases when the input contents and runtime match. Keep the default `.cache/bun-affected/passes.sqlite` state file out of Git. The run result uses exit code `0` for completion, `1` for a reported failure, and `2` for incomplete work.
+
 # Map Freshness
 
 A map never has to be current for a selection to be sound, because a change is read against the commit the map was built from. An older map selects more files. Rebuild it when selections grow on changes that have nothing to do with yours: on a schedule, or in CI after the main branch is green.

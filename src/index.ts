@@ -32,3 +32,16 @@ export type { ISelectByImportsOptions } from "./selectByImports";
 export { NO_MAP_REASON, selectByLines } from "./selectByLines";
 export type { ISelectByLinesOptions } from "./selectByLines";
 export type * from "./types";
+export { planAdapterRun } from "./planAdapterRun";
+export { runAdapterTests } from "./runAdapterTests";
+export type {
+  IAdapterOptions,
+  IAdapterPlan,
+  IAdapterRun,
+  IAdapterRunResult,
+  IDiscoveredTest,
+  IPlannedTest,
+  ITestAdapter,
+  ITestResult,
+  TestOutcome,
+} from "./testAdapter";
