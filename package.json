@@ -31,6 +31,7 @@
     "ts-unused": "^5.1.0"
   },
   "dependencies": {
+    "saxes": "6.0.0",
     "typescript": "7.1.0-beta",
     "yargs": "18.2.0"
   }

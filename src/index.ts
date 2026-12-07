@@ -45,3 +45,5 @@ export type {
   ITestResult,
   TestOutcome,
 } from "./testAdapter";
+export { createBunAdapter } from "./createBunAdapter";
+export type { IBunAdapterOptions } from "./createBunAdapter";

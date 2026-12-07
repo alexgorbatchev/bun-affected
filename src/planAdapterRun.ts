@@ -51,6 +51,7 @@ function hasScope(test: IDiscoveredTest): boolean {
 
 export async function snapshotAdapterTests(options: IAdapterOptions): Promise<ITestSnapshot[]> {
   const { adapter, root } = options;
+  const runtimeKey = adapter.runtimeKey;
   const tests = await adapter.discover();
   const ids = new Set(tests.map(({ id }) => id));
   if (ids.has("") || ids.size !== tests.length) {
@@ -83,7 +84,15 @@ export async function snapshotAdapterTests(options: IAdapterOptions): Promise<IT
       const inputs = observed
         .filter(({ path, digest }) => digest !== "missing" || declared.has(path))
         .map(({ path, digest }) => [path, digest]);
-      const fingerprint = Bun.SHA256.hash(JSON.stringify([adapter.runtimeKey, test.boundaries ?? [], inputs]), "hex");
+      const fingerprint = Bun.SHA256.hash(
+        JSON.stringify([
+          runtimeKey,
+          test.boundaries ?? [],
+          inputs,
+          ...(test.runtimeKey === undefined ? [] : [test.runtimeKey]),
+        ]),
+        "hex",
+      );
       return { id: test.id, fingerprint, canReuse: test.files.length > 0 && !test.hasUnresolvedInputs };
     }),
   );

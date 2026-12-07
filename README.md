@@ -173,6 +173,8 @@ console.log(result.files.map(({ file }) => file));
 
 Use `planAdapterRun({ root, adapter })` to preview the tests that need to run. Use `runAdapterTests({ root, adapter })` to execute the selected IDs in one batch and record passing results. These APIs work independently of coverage maps.
 
+For Bun, pass `createBunAdapter({ root })` as the adapter. It reads the project's `bunfig.toml`, uses file-level IDs, and runs the selected files in one isolated Bun test invocation. A file with a failed or skipped test remains eligible for retry. Declare extra setup inputs with `sharedFiles` and Git-visible runtime inputs with `boundaries`.
+
 An adapter discovers stable IDs and their project-relative input files, declares shared configuration and runtime inputs, and reports individual outcomes from its run. Git-visible glob boundaries include tracked files and nonignored additions. If dependencies extend beyond these declarations, mark the affected tests as unresolved so every run selects them.
 
 Passing results are reusable across commits and rebases when the input contents and runtime match. Keep the default `.cache/bun-affected/passes.sqlite` state file out of Git. The run result uses exit code `0` for completion, `1` for a reported failure, and `2` for incomplete work.

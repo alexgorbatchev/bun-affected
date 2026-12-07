@@ -5,6 +5,8 @@ export interface IDiscoveredTest {
   files: readonly string[];
   /** Git-visible input globs for runtime inputs discovered only at execution time. */
   boundaries?: readonly string[];
+  /** Per-test runtime inputs, such as resolved dependency versions. */
+  runtimeKey?: string;
   /** Whether dependencies outside the declared scope can affect this test. */
   hasUnresolvedInputs?: boolean;
 }
