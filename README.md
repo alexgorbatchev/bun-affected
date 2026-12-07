@@ -25,9 +25,9 @@
 - Test files that run different lines on a second run, test files that fail while the map is built, test files that load no source file, and test files that start processes are left to the import graph. `list --json` names them under `fallbacks`.
 - A test file that lists a folder and reads its own location runs for any change under its top-level folder.
 - A map build runs each test file once, and a second time when the first run took 20 seconds or less. It needs a clean checkout and fails on uncommitted changes. With `--commit` for an older commit, it runs in a temporary checkout that shares the installed packages and is removed afterwards.
-- `list` prints one summary line and then the file names on stdout, nothing on stderr. `run` prints the summary line, never the file list, and then `bun test` takes over. `--json` is printed only when asked for.
+- `list` prints a selection count. `run` prints the result counts and saves the runner log. Use `list --ids` for selected IDs, `list --json` for machine-readable selection evidence, and `details` for exact outcomes or logs.
 - Without a map, or with `--mode imports`, the change is compared with the merge base of the base ref and `HEAD`, not with the base ref itself, so commits that landed on the base after the branch forked are not counted.
-- Exit codes: `run` exits with the exit code of `bun test`, or 0 when nothing is selected. Any other failure exits 1 with a message on stderr.
+- `run` exits 0 for completion or no work, 1 on a reported failure, and 2 when work remains without a reported failure.
 
 # Installation
 
@@ -173,6 +173,8 @@ console.log(result.files.map(({ file }) => file));
 Use `planAdapterRun({ root, adapter })` to preview the tests that need to run. Use `runAdapterTests({ root, adapter })` to execute the selected IDs in one batch and record passing results. These APIs work independently of coverage maps.
 
 For Bun, pass `createBunAdapter({ root })` as the adapter. It reads the project's `bunfig.toml`, uses file-level IDs, and runs the selected files in one isolated Bun test invocation. A file with a failed or skipped test remains eligible for retry. Declare extra setup inputs with `sharedFiles` and Git-visible runtime inputs with `boundaries`.
+
+For Playwright, pass `createPlaywrightAdapter({ root })`. The adapter uses the consumer's Node.js and installed `@playwright/test` with support for `--test-list`. It preserves Playwright projects and config, discovers cases through a reporter, and runs the selected cases together. The ID includes project, file, nested suite titles, and case title. Supply `config` for a nondefault config location, `sharedFiles` for generated or ignored inputs, and `boundaries` or `projectBoundaries` for Git-visible app, server, and fixture inputs that tests access at runtime. With unresolved runtime dependencies, the affected project keeps selecting those tests.
 
 An adapter discovers stable IDs and their project-relative input files, declares shared configuration and runtime inputs, and reports individual outcomes from its run. Git-visible glob boundaries include tracked files and nonignored additions. If dependencies extend beyond these declarations, mark the affected tests as unresolved so every run selects them.
 

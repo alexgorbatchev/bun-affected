@@ -23,6 +23,7 @@
   "packageManager": "bun@1.4.5",
   "devDependencies": {
     "@alexgorbatchev/typescript-ai-policy": "^14.0.1",
+    "@playwright/test": "1.65.2",
     "@types/bun": "^1.4.4",
     "@types/node": "^26.6.5",
     "@types/yargs": "17.0.35",
