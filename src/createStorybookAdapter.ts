@@ -41,6 +41,8 @@ interface IIndexedStory {
   tags: string[];
 }
 
+type StorybookReport<T> = { report: T } | { partial: ITestResult[] };
+
 function localPath(root: string, path: string | undefined): string | undefined {
   if (!path || path.startsWith("virtual:")) return undefined;
   const local = relative(root, resolve(root, path));
@@ -51,17 +53,38 @@ async function runnerUrl(options: IStorybookAdapterOptions): Promise<string> {
   return typeof options.url === "string" ? options.url : options.url();
 }
 
+async function readCheckpoint(path: string): Promise<ITestResult[]> {
+  const file = Bun.file(path);
+  if (!(await file.exists())) return [];
+  // A stop may land during an append. Only newline-terminated records were fully written.
+  const rows = (await file.text()).split("\n").slice(0, -1);
+  const passed: ITestResult[] = [];
+  for (const row of rows) {
+    const result: unknown = JSON.parse(row);
+    if (!isRecord(result) || typeof result["id"] !== "string" || result["isInfrastructureFailure"]) return [];
+    if (result["outcome"] !== "passed") continue;
+    const durationMs = result["durationMs"];
+    passed.push({
+      id: result["id"],
+      outcome: "passed",
+      ...(typeof durationMs === "number" && Number.isFinite(durationMs) && durationMs >= 0 ? { durationMs } : {}),
+    });
+  }
+  return passed;
+}
+
 async function invoke<T>(
   runner: string,
   url: string,
   options: IStorybookAdapterOptions,
   ids?: readonly string[],
   signal?: AbortSignal,
-): Promise<T | undefined> {
+): Promise<StorybookReport<T>> {
   const directory = await mkdtemp(join(tmpdir(), "bun-affected-storybook-"));
   try {
     const input = join(directory, "options.json");
     const output = join(directory, "report.json");
+    const checkpoint = join(directory, "progress.jsonl");
     await Bun.write(
       input,
       JSON.stringify({
@@ -74,9 +97,9 @@ async function invoke<T>(
         ids,
       }),
     );
-    const { exitCode, stdout, stderr } = await runAdapterProcess(
+    const { exitCode, stdout, stderr, wasSignalled } = await runAdapterProcess(
       options,
-      [process.execPath, RUNNER, runner, input, output],
+      [process.execPath, RUNNER, runner, input, output, checkpoint],
       {
         phase: ids ? "run" : "discover",
         cwd: options.root,
@@ -85,10 +108,10 @@ async function invoke<T>(
       },
     );
     if (exitCode !== 0) {
-      if (ids && signal?.aborted) return undefined;
+      if (ids && signal?.aborted) return { partial: wasSignalled ? await readCheckpoint(checkpoint) : [] };
       throw new Error(stderr.trim() || stdout.trim() || `Storybook runner exited with code ${exitCode}.`);
     }
-    return (await Bun.file(output).json()) as T;
+    return { report: (await Bun.file(output).json()) as T };
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -259,15 +282,22 @@ export function createStorybookAdapter(options: IStorybookAdapterOptions): ITest
     },
     async discover() {
       const url = await runnerUrl(settings);
-      const stories = await invoke<IIndexedStory[]>(runner, url, settings);
-      if (!stories) throw new Error("Storybook discovery did not report.");
-      return discoverInputs(settings, stories, configFiles, url);
+      const discovery = await invoke<IIndexedStory[]>(runner, url, settings);
+      if (!("report" in discovery)) throw new Error("Storybook discovery did not report.");
+      return discoverInputs(settings, discovery.report, configFiles, url);
     },
     async run(ids, signal): Promise<IAdapterRun> {
       if (!ids.length) return { results: [] };
       const wanted = new Set(ids);
-      const results = await invoke<ITestResult[]>(runner, await runnerUrl(settings), settings, [...wanted], signal);
-      if (!results) return { results: [], wasInterrupted: true };
+      const run = await invoke<ITestResult[]>(runner, await runnerUrl(settings), settings, [...wanted], signal);
+      if ("partial" in run) {
+        return {
+          results: run.partial,
+          wasInterrupted: true,
+          canReusePartialPasses: run.partial.length > 0,
+        };
+      }
+      const results = run.report;
       const confirmed = results.filter(({ id }) => wanted.has(id));
       return { results: confirmed, wasInterrupted: confirmed.length !== results.length };
     },

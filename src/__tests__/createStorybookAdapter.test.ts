@@ -96,3 +96,62 @@ test("batches exact IDs and separates quiet same-file stories, decorators, and o
     await server.stop(true);
   }
 }, 30_000);
+
+test("an interrupted batch keeps only completed passes whose inputs still match", async () => {
+  let controller = new AbortController();
+  const pkg = "node_modules/@alexgorbatchev/storybook-test-runner-bun";
+  const repo = createFixtureRepo({
+    ".gitignore": ".cache/\nnode_modules/\n",
+    "src/a.ts": "export const a = 1;",
+    "src/b.ts": "export const b = 1;",
+    "src/demo.stories.ts": source("a", "b"),
+  });
+  repo.write(`${pkg}/package.json`, '{"main":"index.ts","version":"1.0.5"}');
+  repo.write(
+    `${pkg}/index.ts`,
+    [
+      "export async function getTestRunnerConfig() { return {}; }",
+      "export async function runStories({ url, onStoryResult, launchOptions }) {",
+      '  if (launchOptions.handleSIGTERM !== false) throw new Error("Playwright must leave SIGTERM to the supervisor");',
+      '  const { entries } = await (await fetch(new URL("index.json", url))).json();',
+      '  onStoryResult({ story: entries["demo--first"], duration: 25 });',
+      '  await fetch(new URL("checkpoint", url));',
+      "  await Bun.sleep(60000);",
+      "  return [];",
+      "}",
+    ].join("\n"),
+  );
+  let onCheckpoint = () => controller.abort();
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    routes: {
+      "/checkpoint": () => {
+        onCheckpoint();
+        return new Response();
+      },
+      "/index.json": () => Response.json({ entries: Object.fromEntries(stories.map((story) => [story.id, story])) }),
+    },
+  });
+  try {
+    const root = repo.root;
+    const adapter = createStorybookAdapter({ root, url: server.url.href });
+    const options = { root, adapter };
+    const interrupted = await runAdapterTests({ ...options, signal: controller.signal });
+    expect(interrupted).toMatchObject({ wasInterrupted: true, remaining: 1, exitCode: 2 });
+    expect(interrupted.results).toEqual([{ id: "demo--first", outcome: "passed", durationMs: 25 }]);
+    expect((await planAdapterRun(options)).selected.map(({ id }) => id)).toEqual(["demo--second"]);
+
+    repo.write("src/a.ts", "export const a = 2;");
+    controller = new AbortController();
+    onCheckpoint = () => {
+      repo.write("src/a.ts", "export const a = 3;");
+      controller.abort();
+    };
+    const changed = await runAdapterTests({ ...options, signal: controller.signal });
+    expect(changed).toMatchObject({ wasInterrupted: true, remaining: 2, exitCode: 2 });
+    expect((await planAdapterRun(options)).selected.map(({ id }) => id)).toEqual(["demo--first", "demo--second"]);
+  } finally {
+    await server.stop(true);
+  }
+}, 30_000);

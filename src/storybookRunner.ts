@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { isRecord, isStringList } from "./isRecord";
 
@@ -12,6 +13,8 @@ interface IRunnerInput {
 }
 
 interface IRunnerConfig {
+  coverageDirectory?: string;
+  launchOptions?: Record<string, unknown>;
   tags?: { include?: string[]; exclude?: string[]; skip?: string[] };
   preVisit?: (...args: unknown[]) => unknown;
   postVisit?: (...args: unknown[]) => unknown;
@@ -32,7 +35,7 @@ interface IRunner {
   runStories: (options: Record<string, unknown>) => Promise<IStoryResult[]>;
 }
 
-const [, , runner, argsFile, reportFile] = process.argv;
+const [, , runner, argsFile, reportFile, checkpointFile] = process.argv;
 if (!runner || !argsFile || !reportFile) {
   throw new Error("Expected Storybook runner, input and report paths.");
 }
@@ -72,8 +75,19 @@ if (args.ids) {
   const started = new Set<string>();
   const observed = new Set<string>();
   const caught = new Set<string>();
+  const report = ({ story, error, duration }: IStoryResult) => ({
+    id: story.id,
+    durationMs: duration,
+    diagnostic: error,
+    isInfrastructureFailure:
+      error === undefined ? undefined : !started.has(story.id) || observed.has(story.id) || !caught.has(error),
+    outcome: error === undefined ? "passed" : "failed",
+  });
   const results = await runStories({
     ...config,
+    // Keep a process supervisor's SIGTERM observable. Playwright would otherwise close the browser
+    // first and turn the in-flight story into an infrastructure error during cancellation.
+    launchOptions: { ...config.launchOptions, handleSIGTERM: false },
     url: args.url,
     timeout: args.timeout,
     workers: args.workers,
@@ -81,6 +95,10 @@ if (args.ids) {
     includeTags,
     excludeTags,
     skipTags,
+    onStoryResult:
+      checkpointFile && !config.coverageDirectory
+        ? (result: IStoryResult) => appendFileSync(checkpointFile, `${JSON.stringify(report(result))}\n`)
+        : undefined,
     async preVisit(page: unknown, story: IStoryResult["story"]) {
       await (config.preVisit ?? config.preRender)?.(page, story);
       started.add(story.id);
@@ -95,19 +113,7 @@ if (args.ids) {
       return output;
     },
   });
-  await Bun.write(
-    reportFile,
-    JSON.stringify(
-      results.map(({ story, error, duration }) => ({
-        id: story.id,
-        durationMs: duration,
-        diagnostic: error,
-        isInfrastructureFailure:
-          error === undefined ? undefined : !started.has(story.id) || observed.has(story.id) || !caught.has(error),
-        outcome: error === undefined ? "passed" : "failed",
-      })),
-    ),
-  );
+  await Bun.write(reportFile, JSON.stringify(results.map(report)));
 } else {
   const headers = await config.getHttpHeaders?.(base.href);
   const response = await fetch(index, {
