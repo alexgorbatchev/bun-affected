@@ -49,6 +49,23 @@ test("cold selection is read-only and a normal run records the exact batch", asy
   expect(fixture.batches).toEqual([["a", "b"]]);
 });
 
+test("runs a directed retry even when another attempt already recorded a pass", async () => {
+  const fixture = createRunFixture();
+  await runAdapterTests(fixture);
+  const retry: IAdapterOptions = {
+    ...fixture,
+    includeTest: ({ id }) => id === "a",
+    shouldRerun: true,
+  };
+  expect(await runAdapterTests(retry)).toMatchObject({
+    selected: [{ id: "a", reason: "retry" }],
+    remaining: 0,
+    exitCode: 0,
+  });
+  expect(fixture.batches).toEqual([["a", "b"], ["a"]]);
+  expect((await planAdapterRun(fixture)).selected).toEqual([]);
+});
+
 test("invalidates changed, added, renamed and deleted inputs and keeps compatible passes across a rebase", async () => {
   const fixture = createRunFixture();
   await runAdapterTests(fixture);

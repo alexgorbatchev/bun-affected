@@ -51,6 +51,8 @@ export interface IAdapterOptions {
   statePath?: string;
   /** Exact selection scope for an explicitly directed run. */
   includeTest?: (test: IDiscoveredTest) => boolean;
+  /** Execute the selected scope again even when current inputs already have a recorded pass. */
+  shouldRerun?: boolean;
   /** Visible files in a synchronized checkout with no Git metadata. */
   visibleFiles?: () => Promise<readonly string[]>;
 }
@@ -60,7 +62,7 @@ export interface IPlannedTest {
   file?: string;
   title?: string;
   name?: string;
-  reason: "no-pass" | "inputs-changed" | "unresolved-inputs";
+  reason: "no-pass" | "inputs-changed" | "unresolved-inputs" | "retry";
   durationMs?: number;
 }
 

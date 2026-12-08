@@ -163,7 +163,7 @@ export function selectAdapterTests(options: IAdapterOptions, snapshots: readonly
       if (legacyEntry) versions.push(legacyEntry);
       versions.sort((left, right) => right.attempt.localeCompare(left.attempt));
       const matching = versions.find(({ fingerprint }) => fingerprint === snapshot.fingerprint);
-      if (snapshot.canReuse && matching?.passed) continue;
+      if (snapshot.canReuse && matching?.passed && !options.shouldRerun) continue;
       const duration =
         matching?.duration_ms ?? versions.find(({ duration_ms }) => typeof duration_ms === "number")?.duration_ms;
       const info = {
@@ -175,6 +175,8 @@ export function selectAdapterTests(options: IAdapterOptions, snapshots: readonly
       };
       if (!snapshot.canReuse) {
         selected.push({ ...info, reason: "unresolved-inputs" });
+      } else if (options.shouldRerun) {
+        selected.push({ ...info, reason: "retry" });
       } else {
         selected.push({ ...info, reason: matching || !versions[0]?.passed ? "no-pass" : "inputs-changed" });
       }

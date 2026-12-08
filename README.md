@@ -172,6 +172,8 @@ console.log(result.files.map(({ file }) => file));
 
 Use `planAdapterRun({ root, adapter })` to preview the tests that need to run. Use `runAdapterTests({ root, adapter })` to execute the selected IDs in a batch and record passing results. These APIs use input fingerprints and require no coverage map, LCOV export, or extra test run.
 
+Use `includeTest` to limit a directed run. Set `shouldRerun: true` when that scope must execute even if its current inputs have a saved pass. A successful retry follows the usual rules for recording results.
+
 For Bun, pass `createBunAdapter({ root })` as the adapter. It reads the project's `bunfig.toml`, uses file-level IDs, and runs the selected files in one isolated Bun test invocation. A file with a failed or skipped test remains eligible for retry. Declare extra setup inputs with `sharedFiles` and Git-visible runtime inputs with `boundaries` or `testBoundaries(file)`. Set `tests` to narrow file discovery.
 
 For Playwright, pass `createPlaywrightAdapter({ root })`. The adapter uses the consumer's Node.js by default and installed `@playwright/test` with support for `--test-list`. It preserves Playwright projects and config, discovers cases through a reporter, and runs the selected cases together. The ID includes project, file, nested suite titles, and case title. Supply `config` for a nondefault config location, `sharedFiles` for generated or ignored inputs, and `boundaries` or `projectBoundaries` for Git-visible app, server, and fixture inputs that tests access at runtime. Use `testBoundaries` to declare a tighter runtime scope for individual cases. Set `discoveryEnv` for config that needs a placeholder server address while listing tests and `reporters` to retain native reporters alongside the adapter report.
