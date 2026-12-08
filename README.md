@@ -186,7 +186,7 @@ Use `includeTest` to restrict discovery to an explicit request. In a staged copy
 
 Use `selectBatch` to choose a bounded round from the planned IDs. Each planned entry includes its available previous duration. The result reports how many selected tests remain, with individual outcomes and runner diagnostics. An interrupted round records only passes the runner can confirm.
 
-Passing results are reusable across commits and rebases when the input contents and runtime match. Keep the default `.cache/bun-affected/passes.sqlite` state file out of Git. The run result uses exit code `0` for completion, `1` for a reported failure, and `2` for incomplete work.
+Passing results are reusable across worktrees, commits, and rebases when the input contents and runtime match. The adapter cache keeps eight recent input versions per test, so verifying one branch can leave matching passes available on another. Keep the default `.cache/bun-affected/passes.sqlite` state file out of Git. The run result uses exit code `0` for completion, `1` for a reported failure, and `2` for incomplete work.
 
 See the [browser adoption report](docs/browser-adoption.md) for setup and measured runs in Engine UI and Floor Plan AI.
 

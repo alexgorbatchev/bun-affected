@@ -10,7 +10,7 @@ interface IPassColumn {
   name: string;
 }
 
-export function hasPassDuration(db: Database): boolean {
+function hasPassDuration(db: Database): boolean {
   return db
     .query<IPassColumn, never[]>("PRAGMA table_info(passes)")
     .all()
@@ -19,6 +19,7 @@ export function hasPassDuration(db: Database): boolean {
 
 interface IPassRow {
   fingerprint: string;
+  attempt: string;
   passed: number;
   duration_ms?: number;
 }
@@ -135,31 +136,47 @@ export function selectAdapterTests(options: IAdapterOptions, snapshots: readonly
   const db = Bun.file(path).size > 0 ? new Database(path, { readonly: true, strict: true }) : undefined;
   try {
     db?.run("PRAGMA busy_timeout = 5000");
-    const hasTable = db?.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'passes'").get();
-    const hasDuration = db && hasPassDuration(db);
-    const lookup = hasTable
+    const tables = new Set(
+      db
+        ?.query<IPassColumn, never[]>(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('passes', 'pass_versions')",
+        )
+        .all()
+        .map(({ name }) => name),
+    );
+    const history = tables.has("pass_versions")
       ? db?.query<IPassRow, PassLookup>(
-          `SELECT fingerprint, passed${hasDuration ? ", duration_ms" : ""} FROM passes WHERE adapter = ? AND id = ?`,
+          "SELECT fingerprint, attempt, passed, duration_ms FROM pass_versions WHERE adapter = ? AND id = ?",
         )
       : undefined;
+    const legacy =
+      db && tables.has("passes")
+        ? db.query<IPassRow, PassLookup>(
+            `SELECT fingerprint, attempt, passed${hasPassDuration(db) ? ", duration_ms" : ""}
+          FROM passes WHERE adapter = ? AND id = ?`,
+          )
+        : undefined;
     const selected: IPlannedTest[] = [];
     for (const snapshot of snapshots) {
-      const previous = lookup?.get(options.adapter.key, snapshot.id);
+      const versions = history?.all(options.adapter.key, snapshot.id) ?? [];
+      const legacyEntry = legacy?.get(options.adapter.key, snapshot.id);
+      if (legacyEntry) versions.push(legacyEntry);
+      versions.sort((left, right) => right.attempt.localeCompare(left.attempt));
+      const matching = versions.find(({ fingerprint }) => fingerprint === snapshot.fingerprint);
+      if (snapshot.canReuse && matching?.passed) continue;
+      const duration =
+        matching?.duration_ms ?? versions.find(({ duration_ms }) => typeof duration_ms === "number")?.duration_ms;
       const info = {
         id: snapshot.id,
         ...(snapshot.file ? { file: snapshot.file } : {}),
         ...(snapshot.title ? { title: snapshot.title } : {}),
         ...(snapshot.name ? { name: snapshot.name } : {}),
-        ...(previous?.duration_ms === undefined || previous.duration_ms === null
-          ? {}
-          : { durationMs: previous.duration_ms }),
+        ...(duration === undefined || duration === null ? {} : { durationMs: duration }),
       };
       if (!snapshot.canReuse) {
         selected.push({ ...info, reason: "unresolved-inputs" });
-      } else if (!previous?.passed) {
-        selected.push({ ...info, reason: "no-pass" });
-      } else if (previous.fingerprint !== snapshot.fingerprint) {
-        selected.push({ ...info, reason: "inputs-changed" });
+      } else {
+        selected.push({ ...info, reason: matching || !versions[0]?.passed ? "no-pass" : "inputs-changed" });
       }
     }
     return selected;

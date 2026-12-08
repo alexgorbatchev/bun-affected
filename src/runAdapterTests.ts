@@ -1,8 +1,10 @@
 import { Database } from "bun:sqlite";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import { hasPassDuration, passStatePath, selectAdapterTests, snapshotAdapterTests } from "./planAdapterRun";
+import { passStatePath, selectAdapterTests, snapshotAdapterTests } from "./planAdapterRun";
 import type { IAdapterRunOptions, IAdapterRunResult, ITestResult } from "./testAdapter";
+
+const PASS_HISTORY_LIMIT = 8;
 
 export async function runAdapterTests(options: IAdapterRunOptions): Promise<IAdapterRunResult> {
   const { adapter } = options;
@@ -24,21 +26,24 @@ export async function runAdapterTests(options: IAdapterRunOptions): Promise<IAda
   const db = new Database(statePath, { strict: true });
   try {
     db.run("PRAGMA busy_timeout = 5000");
-    db.run(`CREATE TABLE IF NOT EXISTS passes (
+    // Keep the legacy table intact so worktrees using an older runner can still open this store.
+    db.run(`CREATE TABLE IF NOT EXISTS pass_versions (
       adapter TEXT NOT NULL, id TEXT NOT NULL, fingerprint TEXT NOT NULL,
-      attempt TEXT NOT NULL, passed INTEGER NOT NULL, duration_ms INTEGER, PRIMARY KEY (adapter, id)
+      attempt TEXT NOT NULL, passed INTEGER NOT NULL, duration_ms INTEGER,
+      PRIMARY KEY (adapter, id, fingerprint)
     )`);
-
-    db.transaction(() => {
-      if (!hasPassDuration(db)) db.run("ALTER TABLE passes ADD COLUMN duration_ms INTEGER");
-    }).immediate();
     const attempt = Bun.randomUUIDv7();
-    const pending = db.prepare(`INSERT INTO passes (adapter, id, fingerprint, attempt, passed) VALUES (?, ?, ?, ?, 0)
-      ON CONFLICT (adapter, id) DO UPDATE SET fingerprint = excluded.fingerprint, attempt = excluded.attempt, passed = 0`);
+    const pending = db.prepare(`INSERT INTO pass_versions (adapter, id, fingerprint, attempt, passed)
+      VALUES (?, ?, ?, ?, 0)
+      ON CONFLICT (adapter, id, fingerprint) DO UPDATE SET attempt = excluded.attempt, passed = 0`);
+    const prune = db.prepare(`DELETE FROM pass_versions WHERE adapter = ? AND id = ? AND fingerprint IN (
+      SELECT fingerprint FROM pass_versions WHERE adapter = ? AND id = ? ORDER BY attempt DESC LIMIT -1 OFFSET ?
+    )`);
     db.transaction(() => {
       for (const snapshot of snapshots) {
         if (requested.has(snapshot.id)) {
           pending.run(adapter.key, snapshot.id, snapshot.fingerprint, attempt);
+          prune.run(adapter.key, snapshot.id, adapter.key, snapshot.id, PASS_HISTORY_LIMIT);
         }
       }
     })();
@@ -59,7 +64,8 @@ export async function runAdapterTests(options: IAdapterRunOptions): Promise<IAda
       ]),
     );
     const save = db.prepare(
-      "UPDATE passes SET passed = 1, duration_ms = ? WHERE adapter = ? AND id = ? AND attempt = ?",
+      `UPDATE pass_versions SET passed = 1, duration_ms = ?
+      WHERE adapter = ? AND id = ? AND fingerprint = ? AND attempt = ?`,
     );
     const validPasses = new Set<string>();
     db.transaction(() => {
@@ -71,7 +77,7 @@ export async function runAdapterTests(options: IAdapterRunOptions): Promise<IAda
         }
         validPasses.add(before.id);
         if (before.canReuse && after.canReuse) {
-          save.run(result.durationMs ?? null, adapter.key, before.id, attempt);
+          save.run(result.durationMs ?? null, adapter.key, before.id, before.fingerprint, attempt);
         }
       }
     })();

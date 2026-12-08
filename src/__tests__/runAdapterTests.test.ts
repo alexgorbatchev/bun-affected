@@ -1,9 +1,10 @@
+import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { renameSync } from "node:fs";
 import { join } from "node:path";
-import { planAdapterRun } from "../planAdapterRun";
+import { planAdapterRun, snapshotAdapterTests } from "../planAdapterRun";
 import { runAdapterTests } from "../runAdapterTests";
-import type { IAdapterRun, ITestAdapter } from "../testAdapter";
+import type { IAdapterOptions, IAdapterRun, ITestAdapter } from "../testAdapter";
 import { createFixtureRepo, removeFixtureRepos } from "./helpers";
 
 afterEach(removeFixtureRepos);
@@ -128,5 +129,112 @@ test("uses the consumer's runtime inventory without relying on Git metadata", as
   const options = { ...fixture, visibleFiles: async () => ["fixtures/old.json"] };
   await runAdapterTests(options);
   fixture.repo.remove("fixtures/old.json");
+  expect((await planAdapterRun(options)).selected).toEqual([{ id: "a", reason: "inputs-changed" }]);
+});
+
+test("reuses passes when worktrees alternate input versions", async () => {
+  const first = createRunFixture();
+  const second = createRunFixture();
+  const statePath = join(first.root, ".cache/bun-affected/passes.sqlite");
+  second.repo.write("a.ts", "branch two");
+  await runAdapterTests(first);
+  await runAdapterTests({ ...second, statePath });
+  expect((await planAdapterRun(first)).selected).toEqual([]);
+  expect(first.batches).toEqual([["a", "b"]]);
+  expect(second.batches).toEqual([["a"]]);
+});
+
+test("keeps exact passes from the legacy store alongside newer input versions", async () => {
+  const fixture = createRunFixture();
+  const statePath = join(fixture.root, "legacy.sqlite");
+  const options = { ...fixture, statePath };
+  const snapshots = await snapshotAdapterTests(options);
+  const db = new Database(statePath, { strict: true });
+  try {
+    db.run(`CREATE TABLE passes (
+      adapter TEXT NOT NULL, id TEXT NOT NULL, fingerprint TEXT NOT NULL,
+      attempt TEXT NOT NULL, passed INTEGER NOT NULL, PRIMARY KEY (adapter, id)
+    )`);
+    for (const { id, fingerprint } of snapshots) {
+      db.run("INSERT INTO passes VALUES (?, ?, ?, ?, 1)", [fixture.adapter.key, id, fingerprint, Bun.randomUUIDv7()]);
+    }
+    expect((await planAdapterRun(options)).selected).toEqual([]);
+    fixture.repo.write("a.ts", "new input");
+    expect((await runAdapterTests(options)).exitCode).toBe(0);
+    fixture.repo.write("a.ts", "a");
+    expect((await planAdapterRun(options)).selected).toEqual([]);
+    expect(db.query("SELECT COUNT(*) AS count FROM passes").get()).toEqual({ count: 2 });
+  } finally {
+    db.close();
+  }
+});
+
+test("an earlier pass cannot supersede a later failure for the same inputs", async () => {
+  const fixture = createRunFixture();
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const options: IAdapterOptions = { ...fixture, includeTest: ({ id }) => id === "a" };
+  const stale = runAdapterTests({
+    ...options,
+    adapter: {
+      ...fixture.adapter,
+      async run() {
+        started.resolve();
+        await finish.promise;
+        return { results: [{ id: "a", outcome: "passed" }] };
+      },
+    },
+  });
+  try {
+    await started.promise;
+    fixture.adapter.run = async () => ({ results: [{ id: "a", outcome: "failed" }] });
+    expect((await runAdapterTests(options)).exitCode).toBe(1);
+  } finally {
+    finish.resolve();
+    await stale;
+  }
+  expect((await planAdapterRun(options)).selected).toEqual([{ id: "a", reason: "no-pass" }]);
+});
+
+test("concurrent worktrees can both record versions of the same test", async () => {
+  const first = createRunFixture();
+  const second = createRunFixture();
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const statePath = join(first.root, "parallel.sqlite");
+  second.repo.write("a.ts", "branch two");
+  const runFirst = runAdapterTests({
+    ...first,
+    statePath,
+    adapter: {
+      ...first.adapter,
+      async run(ids, signal) {
+        started.resolve();
+        await finish.promise;
+        return first.adapter.run(ids, signal);
+      },
+    },
+  });
+  try {
+    await started.promise;
+    expect((await runAdapterTests({ ...second, statePath })).exitCode).toBe(0);
+  } finally {
+    finish.resolve();
+    await runFirst;
+  }
+  expect((await planAdapterRun({ ...first, statePath })).selected).toEqual([]);
+  expect((await planAdapterRun({ ...second, statePath })).selected).toEqual([]);
+});
+
+test("keeps recent versions without allowing the pass history to grow indefinitely", async () => {
+  const fixture = createRunFixture();
+  const options: IAdapterOptions = { ...fixture, includeTest: ({ id }) => id === "a" };
+  for (let index = 0; index < 9; index++) {
+    fixture.repo.write("a.ts", String(index));
+    expect((await runAdapterTests(options)).exitCode).toBe(0);
+  }
+  fixture.repo.write("a.ts", "1");
+  expect((await planAdapterRun(options)).selected).toEqual([]);
+  fixture.repo.write("a.ts", "0");
   expect((await planAdapterRun(options)).selected).toEqual([{ id: "a", reason: "inputs-changed" }]);
 });
