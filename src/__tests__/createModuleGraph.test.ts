@@ -60,6 +60,16 @@ describe("reading what a test depends on", async () => {
     });
   });
 
+  test("tells two commits of a package with the same version apart", async () => {
+    const packagesAt = async (commit: string): Promise<string[]> => {
+      const repo = createFixtureRepo({ ...PROJECT, "node_modules/pkg/.bun-tag": `owner-pkg-${commit}` });
+      return (await createModuleGraph(repo.root, sources).inputs("tests/graph.test.ts")).packages;
+    };
+
+    expect(await packagesAt("1111111")).toEqual(["@scope/lib@0.0.1", "pkg@1.2.3#owner-pkg-1111111"]);
+    expect(await packagesAt("2222222")).toEqual(["@scope/lib@0.0.1", "pkg@1.2.3#owner-pkg-2222222"]);
+  });
+
   test("a test that reaches nothing outside its modules is closed", async () => {
     const repo = createFixtureRepo(PROJECT);
 

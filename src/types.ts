@@ -94,7 +94,7 @@ export interface ITestInputs {
    * load in turn, relative to the root and sorted.
    */
   named: string[];
-  /** Installed packages the modules load, as `name@version`, sorted. */
+  /** Installed packages the modules load, as `name@version`, with `#commit` for one installed from GitHub, sorted. */
   packages: string[];
   /** Environment variables the modules read by name, sorted. */
   env: string[];

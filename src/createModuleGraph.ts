@@ -25,11 +25,17 @@ function packageFolder(path: string): string {
   return parts.slice(0, at + (scoped ? 3 : 2)).join(sep);
 }
 
+/**
+ * What tells one installed copy of a package from another. Two commits of a package installed from GitHub can carry the
+ * same version, so the commit Bun records beside the package is part of its identity.
+ */
 function readPackageIdentity(folder: string, root: string): string {
   const manifest: unknown = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
   const name = isRecord(manifest) && typeof manifest["name"] === "string" ? manifest["name"] : relative(root, folder);
   const version = isRecord(manifest) && typeof manifest["version"] === "string" ? manifest["version"] : "unversioned";
-  return `${name}@${version}`;
+  const tag = join(folder, ".bun-tag");
+  const commit = existsSync(tag) ? `#${readFileSync(tag, "utf8").trim()}` : "";
+  return `${name}@${version}${commit}`;
 }
 
 function isFile(path: string): boolean {
