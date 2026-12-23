@@ -22,7 +22,7 @@
   "type": "module",
   "packageManager": "bun@1.4.5",
   "devDependencies": {
-    "@alexgorbatchev/typescript-ai-policy": "^14.0.1",
+    "@alexgorbatchev/typescript-ai-policy": "github:alexgorbatchev/typescript-ai-policy#c5704e5390548f663758c6af901ac62cf229e4bf",
     "@playwright/test": "1.65.2",
     "@types/bun": "^1.4.4",
     "@types/node": "^26.6.5",
@@ -31,7 +31,7 @@
     "js-tiktoken": "1.0.21",
     "oxfmt": "^0.74.0",
     "oxlint": "^1.89.0",
-    "ts-unused": "^5.1.0",
+    "ts-unused": "github:alexgorbatchev/ts-unused#bc2dd4ea1c57c79e5e4894d939779ba009ec3228",
     "vitest": "4.1.12"
   },
   "dependencies": {

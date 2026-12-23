@@ -10,7 +10,7 @@
         "yargs": "18.2.0",
       },
       "devDependencies": {
-        "@alexgorbatchev/typescript-ai-policy": "^14.0.1",
+        "@alexgorbatchev/typescript-ai-policy": "github:alexgorbatchev/typescript-ai-policy#c5704e5390548f663758c6af901ac62cf229e4bf",
         "@playwright/test": "1.65.2",
         "@types/bun": "^1.4.4",
         "@types/node": "^26.6.5",
@@ -19,13 +19,13 @@
         "js-tiktoken": "1.0.21",
         "oxfmt": "^0.74.0",
         "oxlint": "^1.89.0",
-        "ts-unused": "^5.1.0",
+        "ts-unused": "github:alexgorbatchev/ts-unused#bc2dd4ea1c57c79e5e4894d939779ba009ec3228",
         "vitest": "4.1.12",
       },
     },
   },
   "packages": {
-    "@alexgorbatchev/typescript-ai-policy": ["@alexgorbatchev/typescript-ai-policy@14.0.4", "", { "dependencies": { "commander": "^15.0.0", "minimatch": "^10.2.6", "package-manager-detector": "^1.9.0" }, "peerDependencies": { "@typescript/native": "^7.0.2", "oxfmt": ">=0.49.0 <1.0.0", "oxlint": "^1.64.0", "typescript": ">=6.0.2" }, "optionalPeers": ["@typescript/native", "typescript"], "bin": { "typescript-ai-policy": "dist/bin/typescript-ai-policy.js" } }, "sha512-FnHqgXzbEQmfr0GX+oK67D6d/3XW+D4NzHTAeqYGltnyxDYg/6E5JsDnVEOov892svht3ZCS+NNNcHg1lY2xOA=="],
+    "@alexgorbatchev/typescript-ai-policy": ["@alexgorbatchev/typescript-ai-policy@github:alexgorbatchev/typescript-ai-policy#c5704e5", { "dependencies": { "commander": "^15.0.0", "minimatch": "^10.2.6", "package-manager-detector": "^1.9.0" }, "peerDependencies": { "@typescript/native": "^7.0.2", "oxfmt": ">=0.49.0 <1.0.0", "oxlint": "^1.64.0", "typescript": ">=6.0.2" }, "optionalPeers": ["@typescript/native", "typescript"], "bin": { "typescript-ai-policy": "./dist/bin/typescript-ai-policy.js" } }, "alexgorbatchev-typescript-ai-policy-c5704e5", "sha512-Pv1wcOXAgS/ldG/cVTaraB5hHoY4hbrYjlE08JjQ0cj7MU6OpGaeTQ9BKZilBnwFbMjKwqO6cbX/suHs+rwgZA=="],
 
     "@blazediff/core": ["@blazediff/core@1.9.1", "", {}, "sha512-ehg3jIkYKulZh+8om/O25vkvSsXXwC+skXmyA87FFx6A/45eqOkZsBltMw/TVteb0mloiGT8oGRTcjRAz66zaA=="],
 
@@ -353,7 +353,7 @@
 
     "totalist": ["totalist@3.0.1", "", {}, "sha512-sf4i37nQ2LBx4m3wB74y+ubopq6W/dIzXg0FDGjsYnZHVa1Da8FH853wlL2gtUhg+xJXjfk3kUZS3BRoQeoQBQ=="],
 
-    "ts-unused": ["ts-unused@5.1.0", "", { "dependencies": { "typescript": "7.1.0-beta", "yargs": "18.2.0" }, "bin": { "ts-unused": "dist/cli.js" } }, "sha512-DjpChY4nC9QJbHOy+sbgflkJOrGOn69QxZa2BJtusXBctZIanDkzpnA3oSJ3LyR55LBZrPIUbJou1qNksi0Imw=="],
+    "ts-unused": ["ts-unused@github:alexgorbatchev/ts-unused#bc2dd4e", { "dependencies": { "typescript": "7.1.0-beta", "yargs": "18.2.0" }, "bin": { "ts-unused": "dist/cli.js" } }, "alexgorbatchev-ts-unused-bc2dd4e", "sha512-IHNmLvjsMAC+8KxCVXx+eZhnzvGLVtHX0DaCocIzJMGDjOz0jn7wY+GnhZRY/4PjCWXjR+eQSVkDu7XlBKT/YQ=="],
 
     "typescript": ["typescript@7.1.0-beta", "", { "optionalDependencies": { "@typescript/typescript-aix-ppc64": "7.1.0-beta", "@typescript/typescript-android-arm64": "7.1.0-beta", "@typescript/typescript-darwin-arm64": "7.1.0-beta", "@typescript/typescript-darwin-x64": "7.1.0-beta", "@typescript/typescript-freebsd-arm64": "7.1.0-beta", "@typescript/typescript-freebsd-x64": "7.1.0-beta", "@typescript/typescript-linux-arm": "7.1.0-beta", "@typescript/typescript-linux-arm64": "7.1.0-beta", "@typescript/typescript-linux-loong64": "7.1.0-beta", "@typescript/typescript-linux-mips64el": "7.1.0-beta", "@typescript/typescript-linux-ppc64": "7.1.0-beta", "@typescript/typescript-linux-riscv64": "7.1.0-beta", "@typescript/typescript-linux-s390x": "7.1.0-beta", "@typescript/typescript-linux-x64": "7.1.0-beta", "@typescript/typescript-netbsd-arm64": "7.1.0-beta", "@typescript/typescript-netbsd-x64": "7.1.0-beta", "@typescript/typescript-openbsd-arm64": "7.1.0-beta", "@typescript/typescript-openbsd-x64": "7.1.0-beta", "@typescript/typescript-sunos-x64": "7.1.0-beta", "@typescript/typescript-win32-arm64": "7.1.0-beta", "@typescript/typescript-win32-x64": "7.1.0-beta" }, "bin": { "tsc": "bin/tsc" } }, "sha512-cjWjZAJDsmZzsNC5GwHNlW0YPM65jZa5oR0KyQcYX3KSVIfTvtBq//vewISyatKk4OLi5grZjHhIVE9fdrw1UQ=="],
 
