@@ -83,6 +83,29 @@ test("uses explicit test globs, runtime environment and a per-file boundary for 
   });
 });
 
+test("runs with a named Bun configuration in place of the root one", async () => {
+  const repo = createFixtureRepo({
+    "bunfig.toml": '[test]\npreload = ["./setup.ts"]\n',
+    "plain.toml": "[test]\n",
+    "setup.ts": "Object.assign(globalThis, { isPrepared: true });",
+    "plain.test.ts": `import { expect, test } from "bun:test";
+      test("has no setup", () => expect("isPrepared" in globalThis).toBe(false));`,
+  });
+  const { root } = repo;
+  const options = { root, adapter: createBunAdapter({ root, config: "plain.toml" }) };
+  expect(await runAdapterTests(options)).toMatchObject({ exitCode: 0, total: 1 });
+  expect((await planAdapterRun(options)).selected).toEqual([]);
+  repo.write("setup.ts", "Object.assign(globalThis, { isPrepared: 1 });");
+  expect((await planAdapterRun(options)).selected).toEqual([]);
+  repo.write("plain.toml", "[test]\nsmol = true\n");
+  expect((await planAdapterRun(options)).selected).toMatchObject([{ id: "plain.test.ts" }]);
+
+  expect(await runAdapterTests({ root, adapter: createBunAdapter({ root }) })).toMatchObject({ exitCode: 1 });
+  await expect(createBunAdapter({ root, config: "missing.toml" }).discover()).rejects.toThrow(
+    "Bun configuration file not found: missing.toml",
+  );
+});
+
 test("disallows a Bun test root outside the project", async () => {
   const repo = createFixtureRepo({ "bunfig.toml": '[test]\nroot = "../outside"\n' });
   const adapter = createBunAdapter({ root: repo.root });

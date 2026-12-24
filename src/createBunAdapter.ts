@@ -24,6 +24,8 @@ const SHARED_INPUTS = [
 export interface IBunAdapterOptions extends IRunnerOptions {
   root: string;
   isolate?: boolean;
+  /** Bun configuration file inside the project, used in place of the root `bunfig.toml`. */
+  config?: string;
   tests?: readonly string[];
   testBoundaries?: (file: string) => readonly string[] | undefined;
   /** Additional setup, configuration, or generated files, including Git-ignored inputs. */
@@ -71,7 +73,10 @@ function resolvePreload(root: string, name: string): string | undefined {
 
 async function discoverBunTests(options: IBunAdapterOptions): Promise<IDiscoveredTest[]> {
   const root = resolve(options.root);
-  const config = await readTestConfig(join(root, "bunfig.toml"));
+  if (options.config && !(await Bun.file(resolve(root, options.config)).exists())) {
+    throw new Error(`Bun configuration file not found: ${options.config}`);
+  }
+  const config = await readTestConfig(resolve(root, options.config ?? "bunfig.toml"));
   const testRoot = resolve(root, config.root);
   if (!isInside(root, testRoot)) {
     throw new Error("Bun test.root must be inside the project.");
@@ -121,9 +126,10 @@ export function createBunAdapter(options: IBunAdapterOptions): ITestAdapter {
         runtimeDigest(options.runtimeEnv),
         options.runtimeIdentity,
         options.isolate,
+        ...(options.config ? [options.config] : []),
       ]);
     },
-    sharedFiles: [...SHARED_INPUTS, ...(options.sharedFiles ?? [])],
+    sharedFiles: [...SHARED_INPUTS, ...(options.config ? [options.config] : []), ...(options.sharedFiles ?? [])],
     discover: () => discoverBunTests(options),
     run: (ids, signal) =>
       runBunBatch({
@@ -131,7 +137,11 @@ export function createBunAdapter(options: IBunAdapterOptions): ITestAdapter {
         ids,
         signal,
         runner: options,
-        args: [...(options.isolate === false ? [] : ["--isolate"]), "--only-failures"],
+        args: [
+          ...(options.config ? [`--config=${resolve(root, options.config)}`] : []),
+          ...(options.isolate === false ? [] : ["--isolate"]),
+          "--only-failures",
+        ],
       }),
   };
 }
