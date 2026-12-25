@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_MAP_TIMEOUT_MS, DEFAULT_RUN_TWICE_SECONDS } from "./constants";
+import { DEFAULT_MAP_TIMEOUT_MS, DEFAULT_MAX_RUN_SECONDS, DEFAULT_RUN_TWICE_SECONDS } from "./constants";
 import { createCollector, type IRunRecord } from "./createCollector";
 import { parseLcov } from "./parseLcov";
 import type { ICoverageMap, ILineHits, MapOutcome } from "./types";
@@ -26,6 +26,8 @@ export interface IBuildMapOptions {
   timings?: Record<string, number>;
   /** Seconds up to which a test file runs twice. */
   runTwiceSeconds?: number;
+  /** Seconds after which a run of a test file is ended and counts as failed. */
+  maxRunSeconds?: number;
   signal?: AbortSignal;
   /** Told as each test file ends. */
   done?: (ended: number, of: number, file: string, outcome: MapOutcome) => void;
@@ -50,7 +52,8 @@ function hitsMatch(a: Map<string, ILineHits>, b: Map<string, ILineHits>): boolea
  * and gathers what each ran. A test that fails or leaves no coverage (`failed`), or that ran other lines in a second
  * run (`unsteady`), is listed as unjudged in the map. A short test file runs twice, because a test that leaves work to
  * timers may run other lines each time; only the files that took no longer than `runTwiceSeconds` are run again, since
- * the long ones are rarely that kind of test and cost the most.
+ * the long ones are rarely that kind of test and cost the most. A run that is still going after `maxRunSeconds` is ended
+ * and has failed: a test process that never exits, as after a hook that timed out, would otherwise hold the build forever.
  */
 export async function buildMap(options: IBuildMapOptions): Promise<IBuiltMap> {
   const { root, tests } = options;
@@ -63,6 +66,7 @@ export async function buildMap(options: IBuildMapOptions): Promise<IBuiltMap> {
   const order = tests
     .map((_, index) => index)
     .sort((a, b) => (timings[tests[b] ?? ""] ?? 0) - (timings[tests[a] ?? ""] ?? 0));
+  const maxRunSeconds = options.maxRunSeconds ?? DEFAULT_MAX_RUN_SECONDS;
   const running = new Set<SpawnedRun>();
   const stop = (): void => {
     for (const child of running) {
@@ -89,8 +93,17 @@ export async function buildMap(options: IBuildMapOptions): Promise<IBuiltMap> {
       { cwd: root, env: options.env ?? process.env, stdout: "ignore", stderr: Bun.file(join(folder, "log")) },
     );
     running.add(child);
+    let isOverdue = false;
+    const limit = setTimeout(() => {
+      isOverdue = true;
+      child.kill("SIGKILL");
+    }, maxRunSeconds * 1000);
     const exit = await child.exited;
+    clearTimeout(limit);
     running.delete(child);
+    if (isOverdue) {
+      appendFileSync(join(folder, "log"), `\nended after ${maxRunSeconds} s, the limit of a run (maxRunSeconds)\n`);
+    }
     const seconds = Math.round(performance.now() - started) / 1000;
     const lcov = join(folder, "lcov.info");
     const hits = existsSync(lcov) ? parseLcov(readFileSync(lcov, "utf8"), root) : undefined;

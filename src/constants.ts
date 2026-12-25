@@ -35,6 +35,7 @@ export const DEFAULT_MAP_KEEP = 12;
 export const DEFAULT_MAP_ANCESTORS = 400;
 export const DEFAULT_RUN_TWICE_SECONDS = 20;
 export const DEFAULT_MAP_TIMEOUT_MS = 30_000;
+export const DEFAULT_MAX_RUN_SECONDS = 1800;
 
 /** The reason a configuration file selects everything. */
 export const CONFIG_FILE_REASON = "the bun-affected configuration";

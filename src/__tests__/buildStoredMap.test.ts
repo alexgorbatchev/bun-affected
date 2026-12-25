@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import assert from "node:assert";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildMap } from "../buildMap";
 import { buildStoredMap } from "../buildStoredMap";
@@ -118,6 +118,30 @@ describe("running every test file on its own", () => {
     });
 
     await expect(run).rejects.toThrow(new Error("the map was not built: the run was stopped"));
+  });
+
+  test("a test file that never ends is stopped, has failed, and leaves the map of the others", async () => {
+    const repo = createFixtureRepo({
+      ...fixture_linkedProject,
+      "tests/hangs.test.ts":
+        'import { test } from "bun:test";\n\ntest("sleeps", async () => {\n  await Bun.sleep(60_000);\n}, 70_000);\n',
+    });
+    const output = join(repo.root, ".cache/logs");
+    const started = performance.now();
+
+    const built = await buildMap({
+      root: repo.root,
+      tests: ["tests/hangs.test.ts", "tests/unrelated.test.ts"],
+      jobs: 1,
+      revision: repo.head(),
+      maxRunSeconds: 3,
+      outputDir: output,
+    });
+
+    expect(performance.now() - started).toBeLessThan(30_000);
+    expect(built.failed).toEqual(["tests/hangs.test.ts"]);
+    expect(built.map.unjudged).toEqual([0]);
+    expect(readFileSync(join(output, "0", "log"), "utf8")).toContain("ended after 3 s, the limit of a run");
   });
 
   test("a build that is stopped while a test runs ends that test", async () => {

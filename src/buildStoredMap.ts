@@ -74,6 +74,7 @@ export async function buildStoredMap(options: IBuildStoredMapOptions): Promise<I
       revision,
       timeoutMs: config.map.timeoutMs,
       runTwiceSeconds: config.map.runTwiceSeconds,
+      maxRunSeconds: config.map.maxRunSeconds,
       env: options.env,
       notes: options.notes,
       outputDir: options.outputDir,

@@ -45,6 +45,8 @@ export interface IMapSettings {
   ancestors?: number;
   /** A test file that took no longer than this many seconds runs twice while the map is built. Default 20. */
   runTwiceSeconds?: number;
+  /** A run of a test file is ended after this many seconds while the map is built, and counts as failed. Default 1800. */
+  maxRunSeconds?: number;
   /** Per-test timeout, in milliseconds, of the runs that build the map. Default 30000. */
   timeoutMs?: number;
 }
@@ -68,6 +70,7 @@ export interface IResolvedMapSettings {
   keep: number;
   ancestors: number;
   runTwiceSeconds: number;
+  maxRunSeconds: number;
   timeoutMs: number;
 }
 

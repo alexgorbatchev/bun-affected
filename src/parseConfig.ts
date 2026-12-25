@@ -2,7 +2,7 @@ import { isRecord, isStringList } from "./isRecord";
 import type { IAffectedConfig, IEverythingRule, IMapSettings, PathMatch } from "./types";
 
 const CONFIG_KEYS = ["tests", "sourceRoots", "everything", "mapDir", "base", "map"];
-const MAP_KEYS = ["keep", "ancestors", "runTwiceSeconds", "timeoutMs"];
+const MAP_KEYS = ["keep", "ancestors", "runTwiceSeconds", "maxRunSeconds", "timeoutMs"];
 const RULE_KEYS = ["match", "reason", "scriptsByLines", "otherReason"];
 
 function fail(source: string, message: string): never {
@@ -66,6 +66,7 @@ function parseMapSettings(value: unknown, source: string): IMapSettings | undefi
     keep: parseCount(value["keep"], source, "keep"),
     ancestors: parseCount(value["ancestors"], source, "ancestors"),
     runTwiceSeconds: parseCount(value["runTwiceSeconds"], source, "runTwiceSeconds"),
+    maxRunSeconds: parseCount(value["maxRunSeconds"], source, "maxRunSeconds"),
     timeoutMs: parseCount(value["timeoutMs"], source, "timeoutMs"),
   };
 }

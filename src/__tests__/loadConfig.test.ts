@@ -26,7 +26,13 @@ describe("reading the configuration", () => {
     ]);
     expect(config.mapDir).toBe(join(repo.root, ".cache/bun-affected"));
     expect(config.base).toBeUndefined();
-    expect(config.map).toEqual({ keep: 12, ancestors: 400, runTwiceSeconds: 20, timeoutMs: 30_000 });
+    expect(config.map).toEqual({
+      keep: 12,
+      ancestors: 400,
+      runTwiceSeconds: 20,
+      maxRunSeconds: 1800,
+      timeoutMs: 30_000,
+    });
   });
 
   test("a configuration file sets every option and counts itself among the paths that select everything", async () => {
@@ -37,7 +43,7 @@ describe("reading the configuration", () => {
   everything: [{ match: [/^shared\\//, "!shared/notes.md"], reason: "shared code", scriptsByLines: true, otherReason: "shared data" }],
   mapDir: ".maps",
   base: "origin/develop",
-  map: { keep: 3, ancestors: 50, runTwiceSeconds: 5, timeoutMs: 1000 },
+  map: { keep: 3, ancestors: 50, runTwiceSeconds: 5, maxRunSeconds: 1800, timeoutMs: 1000 },
 };
 `,
     });
@@ -48,7 +54,7 @@ describe("reading the configuration", () => {
     expect(config.sourceRoots).toEqual(["src", "lib"]);
     expect(config.mapDir).toBe(join(repo.root, ".maps"));
     expect(config.base).toBe("origin/develop");
-    expect(config.map).toEqual({ keep: 3, ancestors: 50, runTwiceSeconds: 5, timeoutMs: 1000 });
+    expect(config.map).toEqual({ keep: 3, ancestors: 50, runTwiceSeconds: 5, maxRunSeconds: 1800, timeoutMs: 1000 });
     expect(findEverything(config.everything, "bun-affected.config.ts", false)).toEqual({
       path: "bun-affected.config.ts",
       what: "the bun-affected configuration",
@@ -82,7 +88,7 @@ describe("reading the configuration", () => {
 
     expect(config.sourceRoots).toEqual(["src"]);
     expect(config.base).toBe("origin/release");
-    expect(config.map).toEqual({ keep: 7, ancestors: 400, runTwiceSeconds: 20, timeoutMs: 10 });
+    expect(config.map).toEqual({ keep: 7, ancestors: 400, runTwiceSeconds: 20, maxRunSeconds: 1800, timeoutMs: 10 });
   });
 
   test("defineConfig returns the configuration it is given", () => {
@@ -147,7 +153,7 @@ describe("a configuration that is wrong", () => {
     [
       "an unknown map setting",
       { map: { size: 1 } },
-      'unknown key "size" in map; known keys: keep, ancestors, runTwiceSeconds, timeoutMs',
+      'unknown key "size" in map; known keys: keep, ancestors, runTwiceSeconds, maxRunSeconds, timeoutMs',
     ],
   ];
 

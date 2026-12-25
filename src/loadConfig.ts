@@ -9,6 +9,7 @@ import {
   DEFAULT_MAP_DIR,
   DEFAULT_MAP_KEEP,
   DEFAULT_MAP_TIMEOUT_MS,
+  DEFAULT_MAX_RUN_SECONDS,
   DEFAULT_RUN_TWICE_SECONDS,
   DEFAULT_TEST_GLOBS,
   PACKAGE_JSON_KEY,
@@ -78,6 +79,7 @@ export function resolveConfig(root: string, config: IAffectedConfig, configPath?
       keep: config.map?.keep ?? DEFAULT_MAP_KEEP,
       ancestors: config.map?.ancestors ?? DEFAULT_MAP_ANCESTORS,
       runTwiceSeconds: config.map?.runTwiceSeconds ?? DEFAULT_RUN_TWICE_SECONDS,
+      maxRunSeconds: config.map?.maxRunSeconds ?? DEFAULT_MAX_RUN_SECONDS,
       timeoutMs: config.map?.timeoutMs ?? DEFAULT_MAP_TIMEOUT_MS,
     },
   };
@@ -99,6 +101,7 @@ export async function loadConfig(root: string, overrides: IAffectedConfig = {}):
       keep: overrides.map?.keep ?? config.map?.keep,
       ancestors: overrides.map?.ancestors ?? config.map?.ancestors,
       runTwiceSeconds: overrides.map?.runTwiceSeconds ?? config.map?.runTwiceSeconds,
+      maxRunSeconds: overrides.map?.maxRunSeconds ?? config.map?.maxRunSeconds,
       timeoutMs: overrides.map?.timeoutMs ?? config.map?.timeoutMs,
     },
   };

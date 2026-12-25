@@ -94,7 +94,7 @@ export default defineConfig({
   ],
   mapDir: ".cache/bun-affected",
   base: "origin/main",
-  map: { keep: 12, ancestors: 400, runTwiceSeconds: 20, timeoutMs: 30000 },
+  map: { keep: 12, ancestors: 400, runTwiceSeconds: 20, maxRunSeconds: 1800, timeoutMs: 30000 },
 });
 ```
 
@@ -108,6 +108,7 @@ export default defineConfig({
 | `map.keep` | `12` | Maps kept, newest first. |
 | `map.ancestors` | `400` | Commits before `HEAD` searched for a map. |
 | `map.runTwiceSeconds` | `20` | Test files that finish within this many seconds run twice during a map build, and count only when both runs ran the same lines. |
+| `map.maxRunSeconds` | `1800` | A run of a test file is ended after this many seconds during a map build. The file counts as failed and is left to the import graph. |
 | `map.timeoutMs` | `30000` | Per-test timeout of the runs that build the map. |
 
 An `everything` rule has these keys:
