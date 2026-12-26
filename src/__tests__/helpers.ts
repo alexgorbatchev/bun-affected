@@ -7,7 +7,7 @@ const created: string[] = [];
 const CLI_PATH = join(import.meta.dir, "../cli.ts");
 
 export interface ICliRun {
-  exitCode: number;
+  exitCode: number | null;
   stdout: string;
   stderr: string;
 }

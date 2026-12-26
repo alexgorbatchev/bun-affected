@@ -20,11 +20,11 @@
     "!src/__tests__"
   ],
   "type": "module",
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "devDependencies": {
     "@alexgorbatchev/typescript-ai-policy": "github:alexgorbatchev/typescript-ai-policy#38c4b9138f57c0dcd3ebd7119cb38dc4d5c4e78c",
     "@playwright/test": "1.66.1",
-    "@types/bun": "~1.4.5",
+    "@types/bun": "~1.5.0",
     "@types/node": "^26.6.12",
     "@types/yargs": "17.0.35",
     "@vitest/browser-playwright": "5.1.2",
